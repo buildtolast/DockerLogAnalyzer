@@ -78,38 +78,42 @@ var Insights = (function() {
 
     var html = '';
 
-    // Render active insight cards (stacked vertically via CSS)
-    for (var j = 0; j < activeInsights.length; j++) {
-      var ins = activeInsights[j].insight;
-      var idx = activeInsights[j].originalIndex;
-      var severityCls = 'insight-' + ins.severity;
-      var icon = ins.severity === 'critical' ? '&#9888;'
-               : ins.severity === 'warning' ? '&#9888;'
-               : '&#10003;';
+    // Wrapping grid of insight cards
+    if (activeInsights.length > 0) {
+      html += '<div class="insights-grid">';
+      for (var j = 0; j < activeInsights.length; j++) {
+        var ins = activeInsights[j].insight;
+        var idx = activeInsights[j].originalIndex;
+        var severityCls = 'insight-' + ins.severity;
+        var icon = ins.severity === 'critical' ? '&#9888;'
+                 : ins.severity === 'warning' ? '&#9888;'
+                 : '&#10003;';
 
-      html += '<div class="insight-card ' + severityCls + '">';
-      html += '<div class="insight-header">';
-      html += '<span class="insight-icon">' + icon + '</span>';
-      html += '<span class="insight-title">' + Utils.escapeHtml(ins.title) + '</span>';
-      html += '</div>';
-      html += '<div class="insight-desc">' + Utils.escapeHtml(ins.description) + '</div>';
-      html += '<div class="insight-actions">';
+        html += '<div class="insight-card ' + severityCls + '">';
+        html += '<div class="insight-header">';
+        html += '<span class="insight-icon">' + icon + '</span>';
+        html += '<span class="insight-title">' + Utils.escapeHtml(ins.title) + '</span>';
+        html += '</div>';
+        html += '<div class="insight-desc">' + Utils.escapeHtml(ins.description) + '</div>';
+        html += '<div class="insight-actions">';
 
-      // "Explore" button — sets search filters and switches to search view
-      var hasAction = ins.source || ins.suggested_query || ins.suggested_level;
-      if (hasAction) {
-        html += '<button class="insight-action-btn" onclick="Insights.explore(' + idx + ')">Explore</button>';
+        // "Explore" button — sets search filters and switches to search view
+        var hasAction = ins.source || ins.suggested_query || ins.suggested_level;
+        if (hasAction) {
+          html += '<button class="insight-action-btn" onclick="Insights.explore(' + idx + ')">Explore</button>';
+        }
+
+        // "Summarize" button — triggers narrative summary for this insight
+        if (ins.source) {
+          html += '<button class="insight-action-btn insight-action-summarize" onclick="Insights.summarize(' + idx + ')">Summarize</button>';
+        }
+
+        // "Suppress" button (right-aligned via margin-left: auto in CSS)
+        html += '<button class="insight-action-btn insight-action-suppress" onclick="Insights.suppress(' + idx + ')" title="Suppress this insight">Suppress</button>';
+
+        html += '</div>';
+        html += '</div>';
       }
-
-      // "Summarize" button — triggers narrative summary for this insight
-      if (ins.source) {
-        html += '<button class="insight-action-btn insight-action-summarize" onclick="Insights.summarize(' + idx + ')">Summarize</button>';
-      }
-
-      // "Suppress" button (right-aligned via margin-left: auto in CSS)
-      html += '<button class="insight-action-btn insight-action-suppress" onclick="Insights.suppress(' + idx + ')" title="Suppress this insight">Suppress</button>';
-
-      html += '</div>';
       html += '</div>';
     }
 
