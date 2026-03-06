@@ -1,0 +1,143 @@
+// === Analytics Dashboard Rendering ===
+var Analytics = (function() {
+
+  function renderCards(snapshots) {
+    var container = document.getElementById('analytics-cards');
+    if (!snapshots || !Array.isArray(snapshots) || snapshots.length === 0) {
+      container.innerHTML = '<div class="empty-state"><p>No analytics data yet</p></div>';
+      return;
+    }
+
+    // Aggregate across all sources
+    var totals = { error: 0, warn: 0, info: 0, debug: 0, total: 0, errorRate: 0, logRate: 0 };
+    var anomalyDetected = false;
+
+    for (var i = 0; i < snapshots.length; i++) {
+      var s = snapshots[i];
+      totals.error += s.error_count || 0;
+      totals.warn += s.warn_count || 0;
+      totals.info += s.info_count || 0;
+      totals.debug += s.debug_count || 0;
+      totals.total += s.total_count || 0;
+      totals.errorRate += s.error_rate || 0;
+      totals.logRate += s.log_rate || 0;
+      if (s.anomaly_detected) anomalyDetected = true;
+    }
+
+    var html = '';
+
+    // Error card
+    html += cardHtml('Errors', totals.error, 'error',
+      totals.errorRate > 0 ? Utils.formatRate(totals.errorRate) : '0/s',
+      anomalyDetected ? 'spike' : 'normal',
+      anomalyDetected ? '⚠ Anomaly detected' : '');
+
+    // Warnings card
+    html += cardHtml('Warnings', totals.warn, 'warn',
+      '', 'normal', '');
+
+    // Total card
+    html += cardHtml('Total Logs', totals.total, '',
+      Utils.formatRate(totals.logRate), 'normal', '');
+
+    // Info card
+    html += cardHtml('Info', totals.info, 'info', '', 'normal', '');
+
+    container.innerHTML = html;
+  }
+
+  function cardHtml(label, value, levelClass, trend, trendClass, badge) {
+    var valueClass = levelClass ? ' ' + levelClass : '';
+    var html = '<div class="analytics-card">';
+    html += '<span class="card-label">' + Utils.escapeHtml(label) + '</span>';
+    html += '<span class="card-value' + valueClass + '">' + Utils.formatNumber(value) + '</span>';
+    if (trend) {
+      html += '<span class="card-trend ' + trendClass + '">' + Utils.escapeHtml(trend) + '</span>';
+    }
+    if (badge) {
+      html += '<span class="anomaly-badge">' + Utils.escapeHtml(badge) + '</span>';
+    }
+    html += '</div>';
+    return html;
+  }
+
+  function renderPatterns(snapshots) {
+    var container = document.getElementById('pattern-list');
+    if (!snapshots || snapshots.length === 0) {
+      container.innerHTML = '<p style="color:var(--text-muted);font-size:var(--font-size-sm);">No patterns detected</p>';
+      return;
+    }
+
+    // Merge patterns from all sources
+    var allPatterns = [];
+    for (var i = 0; i < snapshots.length; i++) {
+      var patterns = snapshots[i].top_patterns;
+      if (patterns) {
+        for (var j = 0; j < patterns.length; j++) {
+          allPatterns.push(patterns[j]);
+        }
+      }
+    }
+
+    // Sort by count descending
+    allPatterns.sort(function(a, b) { return (b.count || 0) - (a.count || 0); });
+
+    // Take top 10
+    allPatterns = allPatterns.slice(0, 10);
+
+    var html = '';
+    for (var k = 0; k < allPatterns.length; k++) {
+      var p = allPatterns[k];
+      var lc = Utils.levelClass(p.level);
+      html += '<div class="pattern-item">';
+      html += '<span class="pattern-rank">' + (k + 1) + '.</span>';
+      html += '<span class="pattern-level ' + lc + '"></span>';
+      html += '<span class="pattern-text">' + Utils.escapeHtml(Utils.truncate(p.pattern || p.example, 80)) + '</span>';
+      html += '<span class="pattern-count">&times; ' + Utils.formatNumber(p.count) + '</span>';
+      html += '</div>';
+    }
+
+    container.innerHTML = html;
+  }
+
+  function renderSourceBreakdown(snapshots) {
+    var container = document.getElementById('source-breakdown');
+    if (!snapshots || snapshots.length === 0) {
+      container.innerHTML = '<p style="color:var(--text-muted);font-size:var(--font-size-sm);">No sources found</p>';
+      return;
+    }
+
+    var maxErrors = 0;
+    for (var i = 0; i < snapshots.length; i++) {
+      if ((snapshots[i].error_count || 0) > maxErrors) {
+        maxErrors = snapshots[i].error_count;
+      }
+    }
+
+    var html = '';
+    for (var j = 0; j < snapshots.length; j++) {
+      var s = snapshots[j];
+      var pct = maxErrors > 0 ? ((s.error_count || 0) / maxErrors * 100) : 0;
+      html += '<div class="source-bar-item">';
+      html += '<span class="source-bar-name" style="color:' + Utils.sourceColor(s.source) + '">' + Utils.escapeHtml(s.source) + '</span>';
+      html += '<div class="source-bar-track"><div class="source-bar-fill error" style="width:' + pct + '%"></div></div>';
+      html += '<span class="source-bar-count">' + Utils.formatNumber(s.error_count) + ' err</span>';
+      html += '</div>';
+    }
+
+    container.innerHTML = html;
+  }
+
+  function render(snapshots) {
+    renderCards(snapshots);
+    renderPatterns(snapshots);
+    renderSourceBreakdown(snapshots);
+  }
+
+  return {
+    render: render,
+    renderCards: renderCards,
+    renderPatterns: renderPatterns,
+    renderSourceBreakdown: renderSourceBreakdown,
+  };
+})();

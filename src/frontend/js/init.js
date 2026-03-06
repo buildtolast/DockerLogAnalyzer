@@ -1,0 +1,107 @@
+// === Initialization ===
+(function() {
+  document.addEventListener('DOMContentLoaded', function() {
+    // Initialize modules
+    App.init();
+    Panel.initResize();
+    Stream.initScrollDetection();
+
+    // View toggle buttons
+    var viewBtns = document.querySelectorAll('.view-btn');
+    for (var i = 0; i < viewBtns.length; i++) {
+      viewBtns[i].addEventListener('click', function() {
+        State.setView(this.getAttribute('data-view'));
+      });
+    }
+
+    // Search input
+    var searchInput = document.getElementById('search-input');
+    if (searchInput) {
+      searchInput.addEventListener('input', function() {
+        var clearBtn = document.getElementById('search-clear');
+        if (clearBtn) clearBtn.style.display = this.value ? '' : 'none';
+        Search.setQuery(this.value);
+      });
+
+      searchInput.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') {
+          Search.execute();
+        }
+      });
+    }
+
+    // Search clear button
+    var searchClear = document.getElementById('search-clear');
+    if (searchClear) {
+      searchClear.addEventListener('click', function() {
+        var input = document.getElementById('search-input');
+        if (input) input.value = '';
+        this.style.display = 'none';
+        Search.clear();
+      });
+    }
+
+    // Level filter
+    var levelFilter = document.getElementById('level-filter');
+    if (levelFilter) {
+      levelFilter.addEventListener('change', function() {
+        Search.setLevel(this.value);
+      });
+    }
+
+    // Source filter
+    var sourceFilter = document.getElementById('source-filter');
+    if (sourceFilter) {
+      sourceFilter.addEventListener('change', function() {
+        Search.setSource(this.value);
+      });
+    }
+
+    // Time filter
+    var timeFilter = document.getElementById('time-filter');
+    if (timeFilter) {
+      timeFilter.addEventListener('change', function() {
+        Search.setTimeRange(this.value);
+      });
+    }
+
+    // Pagination
+    var prevBtn = document.getElementById('page-prev');
+    if (prevBtn) {
+      prevBtn.addEventListener('click', function() { Search.prevPage(); });
+    }
+
+    var nextBtn = document.getElementById('page-next');
+    if (nextBtn) {
+      nextBtn.addEventListener('click', function() { Search.nextPage(); });
+    }
+
+    // Panel close
+    var panelClose = document.getElementById('panel-close');
+    if (panelClose) {
+      panelClose.addEventListener('click', function() { Panel.close(); });
+    }
+
+    // Stream toggle (pause/resume)
+    var streamToggle = document.getElementById('stream-toggle');
+    if (streamToggle) {
+      streamToggle.addEventListener('click', function() {
+        State.setStreamPaused(!State.state.streamPaused);
+      });
+    }
+
+    // Set initial view
+    State.setView(State.state.currentView);
+
+    // Fetch initial data
+    Search.fetchSources();
+
+    // Start WebSocket
+    WS.connect();
+
+    // Initial search (loads recent logs)
+    Search.execute();
+
+    console.log('App Log Analysis initialized');
+  });
+})();

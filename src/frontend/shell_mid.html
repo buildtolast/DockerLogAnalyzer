@@ -1,0 +1,145 @@
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- Top Bar -->
+  <div id="topbar">
+    <div class="topbar-left">
+      <div class="logo">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+          <rect x="2" y="3" width="20" height="18" rx="3" stroke="var(--accent)" stroke-width="2"/>
+          <line x1="2" y1="9" x2="22" y2="9" stroke="var(--accent)" stroke-width="2"/>
+          <circle cx="5.5" cy="6" r="1" fill="#e74c3c"/>
+          <circle cx="8.5" cy="6" r="1" fill="#f39c12"/>
+          <circle cx="11.5" cy="6" r="1" fill="#2ecc71"/>
+          <line x1="6" y1="13" x2="18" y2="13" stroke="var(--text-secondary)" stroke-width="1.5" opacity="0.5"/>
+          <line x1="6" y1="16" x2="14" y2="16" stroke="var(--text-secondary)" stroke-width="1.5" opacity="0.5"/>
+          <line x1="6" y1="19" x2="16" y2="19" stroke="var(--text-secondary)" stroke-width="1.5" opacity="0.5"/>
+        </svg>
+        <span class="logo-text">App Log Analysis</span>
+      </div>
+      <div class="view-toggle">
+        <button class="view-btn active" data-view="search">Search</button>
+        <button class="view-btn" data-view="stream">Stream</button>
+        <button class="view-btn" data-view="analytics">Analytics</button>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <span id="log-rate" class="rate-badge" title="Logs per second">0/s</span>
+      <span id="total-count" class="count-badge" title="Total logs">0</span>
+      <span id="connection-status" class="connection-dot disconnected" title="Disconnected"></span>
+    </div>
+  </div>
+
+  <!-- Search Bar (visible in search view) -->
+  <div id="search-bar">
+    <div class="search-input-wrap">
+      <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2">
+        <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+      </svg>
+      <input type="text" id="search-input" placeholder="Search logs..." autocomplete="off" spellcheck="false">
+      <button id="search-clear" class="search-clear-btn" title="Clear search" style="display:none">&times;</button>
+    </div>
+    <div class="search-filters">
+      <div id="filter-chips" class="filter-chips"></div>
+      <div class="filter-controls">
+        <select id="level-filter" title="Filter by level">
+          <option value="">All Levels</option>
+          <option value="ERROR">ERROR</option>
+          <option value="WARN">WARN</option>
+          <option value="INFO">INFO</option>
+          <option value="DEBUG">DEBUG</option>
+          <option value="TRACE">TRACE</option>
+        </select>
+        <select id="source-filter" title="Filter by source">
+          <option value="">All Sources</option>
+        </select>
+        <select id="time-filter" title="Time range">
+          <option value="1h">Last 1 hour</option>
+          <option value="6h">Last 6 hours</option>
+          <option value="24h">Last 24 hours</option>
+          <option value="7d">Last 7 days</option>
+          <option value="30d">Last 30 days</option>
+          <option value="">All time</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Content Area -->
+  <div id="main">
+    <!-- Search Results View -->
+    <div id="view-search" class="view active">
+      <div id="log-table-container">
+        <table id="log-table">
+          <thead>
+            <tr>
+              <th class="col-time">Time</th>
+              <th class="col-level">Level</th>
+              <th class="col-source">Source</th>
+              <th class="col-message">Message</th>
+            </tr>
+          </thead>
+          <tbody id="log-table-body"></tbody>
+        </table>
+        <div id="empty-state" class="empty-state">
+          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="1.5" opacity="0.5">
+            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+          <p>Search for logs or adjust your filters</p>
+          <p class="empty-hint">Logs from your containers will appear here</p>
+        </div>
+      </div>
+      <div id="pagination" class="pagination" style="display:none">
+        <button id="page-prev" class="page-btn" disabled>&laquo; Prev</button>
+        <span id="page-info" class="page-info">Page 1 of 1</span>
+        <button id="page-next" class="page-btn">Next &raquo;</button>
+        <span id="result-count" class="result-count"></span>
+      </div>
+    </div>
+
+    <!-- Stream View -->
+    <div id="view-stream" class="view">
+      <div id="stream-controls" class="stream-controls">
+        <button id="stream-toggle" class="stream-btn playing">
+          <span class="stream-icon">&#9654;</span> Live
+        </button>
+        <span id="stream-rate" class="stream-rate">0 logs/sec</span>
+        <span id="stream-buffer" class="stream-buffer">0 lines</span>
+      </div>
+      <div id="stream-container" class="stream-container">
+        <div id="stream-output"></div>
+      </div>
+    </div>
+
+    <!-- Analytics View -->
+    <div id="view-analytics" class="view">
+      <div id="analytics-cards" class="analytics-cards"></div>
+      <div id="analytics-patterns" class="analytics-patterns">
+        <h3>Top Error Patterns</h3>
+        <div id="pattern-list"></div>
+      </div>
+      <div id="analytics-sources" class="analytics-sources">
+        <h3>Per-Source Breakdown</h3>
+        <div id="source-breakdown"></div>
+      </div>
+    </div>
+
+    <!-- Detail Panel -->
+    <div id="panel" class="panel" style="display:none">
+      <div id="panel-resize-handle" class="panel-resize-handle"></div>
+      <div class="panel-header">
+        <h3 id="panel-title">Log Detail</h3>
+        <button id="panel-close" class="panel-close-btn">&times;</button>
+      </div>
+      <div id="panel-content" class="panel-content"></div>
+    </div>
+  </div>
+
+  <!-- Status Bar -->
+  <div id="statusbar">
+    <span id="sources-summary"></span>
+    <span id="status-message"></span>
+  </div>
+</div>
+<script>

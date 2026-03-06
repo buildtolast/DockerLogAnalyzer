@@ -1,0 +1,120 @@
+.stream-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.stream-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-sm);
+  font-family: var(--font-sans);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+}
+
+.stream-btn.playing {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.stream-btn.paused {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.stream-btn:hover {
+  background: var(--bg-hover);
+}
+
+.stream-icon {
+  font-size: 10px;
+}
+
+.stream-rate, .stream-buffer {
+  font-size: var(--font-size-xs);
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+}
+
+.stream-container {
+  flex: 1;
+  overflow-y: auto;
+  background: var(--bg-body);
+  padding: 0;
+}
+
+#stream-output {
+  padding: 8px 0;
+}
+
+.stream-line {
+  display: flex;
+  gap: 8px;
+  padding: 1px 16px;
+  font-size: var(--font-size-sm);
+  font-family: var(--font-mono);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.stream-line:hover {
+  background: var(--bg-hover);
+}
+
+.stream-line .sl-time {
+  color: var(--text-muted);
+  flex-shrink: 0;
+  width: 80px;
+}
+
+.stream-line .sl-level {
+  flex-shrink: 0;
+  width: 48px;
+  font-weight: 600;
+}
+
+.stream-line .sl-level.error { color: var(--level-error); }
+.stream-line .sl-level.warn  { color: var(--level-warn); }
+.stream-line .sl-level.info  { color: var(--level-info); }
+.stream-line .sl-level.debug { color: var(--level-debug); }
+.stream-line .sl-level.trace { color: var(--level-trace); }
+.stream-line .sl-level.fatal { color: var(--level-fatal); }
+
+.stream-line .sl-source {
+  color: var(--accent);
+  flex-shrink: 0;
+  width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stream-line .sl-message {
+  color: var(--text-primary);
+  flex: 1;
+}
+
+/* Paused overlay */
+.stream-container.paused::after {
+  content: 'PAUSED';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--warning);
+  opacity: 0.3;
+  pointer-events: none;
+}

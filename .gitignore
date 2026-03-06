@@ -1,0 +1,7 @@
+/target
+*.log
+logs/*.log
+logs/**/*.log
+!logs/.gitkeep
+.env
+mongo_data/

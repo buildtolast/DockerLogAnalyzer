@@ -1,0 +1,151 @@
+use std::sync::Arc;
+use actix_cors::Cors;
+use actix_web::{web, App, HttpServer, middleware};
+use tokio::sync::RwLock;
+use tracing::info;
+
+use app_log_analysis::api;
+use app_log_analysis::collector;
+use app_log_analysis::analyzer;
+use app_log_analysis::config::AppConfig;
+use app_log_analysis::db;
+use app_log_analysis::frontend;
+use app_log_analysis::models::DashboardState;
+
+#[actix_web::main]
+async fn main() -> std::io::Result<()> {
+    // Parse config from CLI args + env vars
+    let config = AppConfig::from_args_and_env();
+
+    // Initialize tracing/logging
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(&config.log_level))
+        )
+        .init();
+
+    info!("Starting App Log Analysis v{}", env!("CARGO_PKG_VERSION"));
+    info!("Log directory: {}", config.log_dir);
+    info!("MongoDB: {}/{}", config.mongodb_uri, config.mongodb_database);
+    if !config.containers.is_empty() {
+        info!("Container filter: {:?}", config.containers);
+    }
+    if config.anthropic_api_key.is_some() {
+        info!("AI summarization: enabled");
+    }
+
+    // Initialize MongoDB
+    let database = db::init_database(&config.mongodb_uri, &config.mongodb_database)
+        .await
+        .expect("Failed to connect to MongoDB");
+
+    // Shared state
+    let state = Arc::new(RwLock::new(DashboardState::default()));
+    let ws_clients: collector::WsClients = Arc::new(RwLock::new(Vec::new()));
+    let container_filter: collector::SharedContainerFilter =
+        Arc::new(RwLock::new(config.container_filter()));
+
+    let start_time = std::time::Instant::now();
+
+    // Spawn background workers
+    // 1. Log collector
+    let collector_db = database.clone();
+    let collector_ws = ws_clients.clone();
+    let collector_state = state.clone();
+    let collector_filter = container_filter.clone();
+    let collector_log_dir = config.log_dir.clone();
+    tokio::spawn(async move {
+        collector::run_collector(
+            collector_log_dir,
+            collector_db,
+            collector_ws,
+            collector_state,
+            collector_filter,
+        ).await;
+    });
+
+    // 2. Analytics worker
+    let analyzer_db = database.clone();
+    let analyzer_ws = ws_clients.clone();
+    let analyzer_state = state.clone();
+    let analyzer_interval = config.poll_interval_secs;
+    tokio::spawn(async move {
+        analyzer::run_analyzer(
+            analyzer_db,
+            analyzer_ws,
+            analyzer_state,
+            analyzer_interval,
+        ).await;
+    });
+
+    // 3. Retention cleanup worker
+    let retention_db = database.clone();
+    let retention_days = config.log_retention_days;
+    if retention_days > 0 {
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(std::time::Duration::from_secs(3600)); // hourly
+            loop {
+                interval.tick().await;
+                let cutoff = chrono::Utc::now()
+                    - chrono::Duration::days(retention_days as i64);
+                match db::queries::delete_old_entries(&retention_db, cutoff).await {
+                    Ok(deleted) => {
+                        if deleted > 0 {
+                            info!("Retention cleanup: deleted {} old entries", deleted);
+                        }
+                    }
+                    Err(e) => {
+                        tracing::error!("Retention cleanup error: {}", e);
+                    }
+                }
+            }
+        });
+    }
+
+    // HTTP server
+    let bind_addr = format!("{}:{}", config.server_host, config.server_port);
+    info!("Server listening on http://{}", bind_addr);
+
+    let config_data = web::Data::new(config.clone());
+    let state_data = web::Data::new(state.clone());
+    let ws_data = web::Data::new(ws_clients.clone());
+    let db_data = web::Data::new(database.clone());
+    let filter_data = web::Data::new(container_filter.clone());
+    let start_data = web::Data::new(start_time);
+
+    HttpServer::new(move || {
+        let cors = Cors::default()
+            .allow_any_origin()
+            .allow_any_method()
+            .allow_any_header()
+            .max_age(3600);
+
+        App::new()
+            .wrap(cors)
+            .wrap(middleware::Logger::new("%s %r %Dms"))
+            .app_data(config_data.clone())
+            .app_data(state_data.clone())
+            .app_data(ws_data.clone())
+            .app_data(db_data.clone())
+            .app_data(filter_data.clone())
+            .app_data(start_data.clone())
+            .service(
+                web::scope("/api")
+                    .route("/logs", web::get().to(api::routes::search_logs))
+                    .route("/sources", web::get().to(api::routes::get_sources))
+                    .route("/analytics", web::get().to(api::routes::get_analytics))
+                    .route("/analytics/history", web::get().to(api::routes::get_analytics_history))
+                    .route("/summarize", web::post().to(api::routes::summarize))
+                    .route("/health", web::get().to(api::routes::health_check))
+                    .route("/config", web::get().to(api::routes::get_config))
+                    .route("/containers", web::get().to(api::routes::get_containers))
+                    .route("/containers", web::post().to(api::routes::set_containers))
+            )
+            .route("/ws", web::get().to(api::websocket::ws_handler))
+            .default_service(web::get().to(frontend::serve_index))
+    })
+    .bind(&bind_addr)?
+    .run()
+    .await
+}

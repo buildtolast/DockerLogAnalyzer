@@ -1,0 +1,40 @@
+version: '3.8'
+
+services:
+  mongodb:
+    image: mongo:7
+    container_name: ala-mongodb
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build: .
+    container_name: ala-app
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./logs:/app/logs
+    environment:
+      - MONGODB_URI=mongodb://mongodb:27017
+      - MONGODB_DATABASE=app_log_analysis
+      - LOG_DIR=/app/logs
+      - SERVER_HOST=0.0.0.0
+      - SERVER_PORT=8080
+      - POLL_INTERVAL_SECS=10
+      - LOG_RETENTION_DAYS=30
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - CONTAINERS=${CONTAINERS:-}
+      - RUST_LOG=info
+    depends_on:
+      mongodb:
+        condition: service_healthy
+
+volumes:
+  mongo_data:

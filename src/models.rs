@@ -1,0 +1,210 @@
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+// ─── Log Entry ───────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LogEntry {
+    #[serde(rename = "_id", skip_serializing_if = "Option::is_none")]
+    pub id: Option<bson::oid::ObjectId>,
+    pub timestamp: DateTime<Utc>,
+    pub level: LogLevel,
+    pub source: String,
+    pub message: String,
+    pub raw_line: String,
+    pub file_path: String,
+    pub ingested_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum LogLevel {
+    Trace,
+    Debug,
+    Info,
+    Warn,
+    Error,
+    Fatal,
+    Unknown,
+}
+
+impl LogLevel {
+    pub fn from_str_loose(s: &str) -> Self {
+        match s.to_uppercase().as_str() {
+            "TRACE" | "TRC" => LogLevel::Trace,
+            "DEBUG" | "DBG" => LogLevel::Debug,
+            "INFO" | "INF" | "INFORMATION" => LogLevel::Info,
+            "WARN" | "WRN" | "WARNING" => LogLevel::Warn,
+            "ERROR" | "ERR" => LogLevel::Error,
+            "FATAL" | "FTL" | "CRITICAL" | "CRIT" | "PANIC" => LogLevel::Fatal,
+            _ => LogLevel::Unknown,
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LogLevel::Trace => "TRACE",
+            LogLevel::Debug => "DEBUG",
+            LogLevel::Info => "INFO",
+            LogLevel::Warn => "WARN",
+            LogLevel::Error => "ERROR",
+            LogLevel::Fatal => "FATAL",
+            LogLevel::Unknown => "UNKNOWN",
+        }
+    }
+}
+
+impl std::fmt::Display for LogLevel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.as_str())
+    }
+}
+
+// ─── Analytics ───────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AnalyticsSnapshot {
+    #[serde(rename = "_id", skip_serializing_if = "Option::is_none")]
+    pub id: Option<bson::oid::ObjectId>,
+    pub window_start: DateTime<Utc>,
+    pub window_end: DateTime<Utc>,
+    pub source: String,
+    pub error_count: i64,
+    pub warn_count: i64,
+    pub info_count: i64,
+    pub debug_count: i64,
+    pub total_count: i64,
+    pub error_rate: f64,
+    pub log_rate: f64,
+    pub top_patterns: Vec<PatternGroup>,
+    pub anomaly_detected: bool,
+    pub computed_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PatternGroup {
+    pub pattern: String,
+    pub count: i64,
+    pub level: String,
+    pub example: String,
+}
+
+// ─── AI Summaries ────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LogSummary {
+    #[serde(rename = "_id", skip_serializing_if = "Option::is_none")]
+    pub id: Option<bson::oid::ObjectId>,
+    pub window_start: DateTime<Utc>,
+    pub window_end: DateTime<Utc>,
+    pub sources: Vec<String>,
+    pub summary_text: String,
+    pub log_count_analyzed: i64,
+    pub created_at: DateTime<Utc>,
+}
+
+// ─── Search ──────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SearchQuery {
+    pub q: Option<String>,
+    pub level: Option<String>,
+    pub source: Option<String>,
+    pub from: Option<String>,
+    pub to: Option<String>,
+    pub page: Option<u64>,
+    pub limit: Option<u64>,
+}
+
+impl SearchQuery {
+    pub fn page_or_default(&self) -> u64 {
+        self.page.unwrap_or(1).max(1)
+    }
+
+    pub fn limit_or_default(&self) -> u64 {
+        self.limit.unwrap_or(50).min(200)
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SearchResult {
+    pub entries: Vec<LogEntry>,
+    pub total: u64,
+    pub page: u64,
+    pub limit: u64,
+    pub pages: u64,
+}
+
+// ─── Sources ─────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SourceInfo {
+    pub name: String,
+    pub file_path: String,
+    pub log_count: i64,
+    pub last_seen: Option<DateTime<Utc>>,
+    pub error_count: i64,
+    pub warn_count: i64,
+}
+
+// ─── WebSocket Messages ──────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum WsMessage {
+    NewLogs {
+        entries: Vec<LogEntry>,
+        timestamp: DateTime<Utc>,
+    },
+    AnalyticsUpdate {
+        snapshots: Vec<AnalyticsSnapshot>,
+        timestamp: DateTime<Utc>,
+    },
+    SourceDiscovered {
+        source: String,
+        file_path: String,
+    },
+    Connected {
+        sources: Vec<String>,
+        total_logs: u64,
+        ai_available: bool,
+    },
+}
+
+// ─── Dashboard State (in-memory cache) ──────────────────────
+
+#[derive(Debug, Clone, Default)]
+pub struct DashboardState {
+    pub sources: HashMap<String, SourceInfo>,
+    pub latest_analytics: HashMap<String, AnalyticsSnapshot>,
+    pub total_logs: u64,
+    pub last_updated: Option<DateTime<Utc>>,
+}
+
+// ─── API Request/Response ────────────────────────────────────
+
+#[derive(Debug, Deserialize)]
+pub struct SummarizeRequest {
+    pub from: String,
+    pub to: String,
+    pub sources: Option<Vec<String>>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct HealthResponse {
+    pub status: String,
+    pub version: String,
+    pub uptime_secs: u64,
+    pub mongo_connected: bool,
+    pub sources_count: usize,
+    pub total_logs: u64,
+    pub ai_available: bool,
+}
+
+// ─── Container Filter (runtime-mutable) ─────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ContainerFilterRequest {
+    pub containers: Vec<String>,
+}
