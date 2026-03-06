@@ -1,26 +1,116 @@
 use chrono::{DateTime, Utc};
 use futures::TryStreamExt;
-use mongodb::bson::{doc, Document};
+use mongodb::bson::{self, doc, Document, Bson};
 use mongodb::Database;
 use mongodb::options::FindOptions;
 use crate::error::AlaError;
-use crate::models::{LogEntry, AnalyticsSnapshot, LogSummary, SearchQuery, SearchResult, SourceInfo};
+use crate::models::{LogEntry, AnalyticsSnapshot, LogSummary, SearchQuery, SearchResult, SourceInfo, LogLevel};
 
-/// Insert a batch of log entries
+/// Convert a LogEntry to a BSON Document with proper Date types
+fn log_entry_to_doc(entry: &LogEntry) -> Document {
+    doc! {
+        "timestamp": bson::DateTime::from_chrono(entry.timestamp),
+        "level": entry.level.as_str(),
+        "source": &entry.source,
+        "message": &entry.message,
+        "raw_line": &entry.raw_line,
+        "file_path": &entry.file_path,
+        "ingested_at": bson::DateTime::from_chrono(entry.ingested_at),
+    }
+}
+
+/// Convert a BSON Document back to a LogEntry
+fn doc_to_log_entry(doc: &Document) -> Option<LogEntry> {
+    Some(LogEntry {
+        id: doc.get_object_id("_id").ok().map(|oid| oid.to_owned()),
+        timestamp: doc.get_datetime("timestamp").ok()?.to_chrono(),
+        level: LogLevel::from_str_loose(doc.get_str("level").unwrap_or("UNKNOWN")),
+        source: doc.get_str("source").unwrap_or("").to_string(),
+        message: doc.get_str("message").unwrap_or("").to_string(),
+        raw_line: doc.get_str("raw_line").unwrap_or("").to_string(),
+        file_path: doc.get_str("file_path").unwrap_or("").to_string(),
+        ingested_at: doc.get_datetime("ingested_at").ok()?.to_chrono(),
+    })
+}
+
+/// Convert an AnalyticsSnapshot to a BSON Document with proper Date types
+fn analytics_to_doc(s: &AnalyticsSnapshot) -> Document {
+    let patterns: Vec<Bson> = s.top_patterns.iter().map(|p| {
+        Bson::Document(doc! {
+            "pattern": &p.pattern,
+            "count": p.count,
+            "level": &p.level,
+            "example": &p.example,
+        })
+    }).collect();
+
+    doc! {
+        "window_start": bson::DateTime::from_chrono(s.window_start),
+        "window_end": bson::DateTime::from_chrono(s.window_end),
+        "source": &s.source,
+        "error_count": s.error_count,
+        "warn_count": s.warn_count,
+        "info_count": s.info_count,
+        "debug_count": s.debug_count,
+        "total_count": s.total_count,
+        "error_rate": s.error_rate,
+        "log_rate": s.log_rate,
+        "top_patterns": patterns,
+        "anomaly_detected": s.anomaly_detected,
+        "computed_at": bson::DateTime::from_chrono(s.computed_at),
+    }
+}
+
+/// Convert a BSON Document to AnalyticsSnapshot
+fn doc_to_analytics(doc: &Document) -> Option<AnalyticsSnapshot> {
+    let top_patterns = doc.get_array("top_patterns").ok()
+        .map(|arr| {
+            arr.iter().filter_map(|b| {
+                if let Bson::Document(d) = b {
+                    Some(crate::models::PatternGroup {
+                        pattern: d.get_str("pattern").unwrap_or("").to_string(),
+                        count: d.get_i64("count").unwrap_or(d.get_i32("count").map(|v| v as i64).unwrap_or(0)),
+                        level: d.get_str("level").unwrap_or("").to_string(),
+                        example: d.get_str("example").unwrap_or("").to_string(),
+                    })
+                } else { None }
+            }).collect()
+        })
+        .unwrap_or_default();
+
+    Some(AnalyticsSnapshot {
+        id: doc.get_object_id("_id").ok().map(|oid| oid.to_owned()),
+        window_start: doc.get_datetime("window_start").ok()?.to_chrono(),
+        window_end: doc.get_datetime("window_end").ok()?.to_chrono(),
+        source: doc.get_str("source").unwrap_or("").to_string(),
+        error_count: doc.get_i64("error_count").unwrap_or(doc.get_i32("error_count").map(|v| v as i64).unwrap_or(0)),
+        warn_count: doc.get_i64("warn_count").unwrap_or(doc.get_i32("warn_count").map(|v| v as i64).unwrap_or(0)),
+        info_count: doc.get_i64("info_count").unwrap_or(doc.get_i32("info_count").map(|v| v as i64).unwrap_or(0)),
+        debug_count: doc.get_i64("debug_count").unwrap_or(doc.get_i32("debug_count").map(|v| v as i64).unwrap_or(0)),
+        total_count: doc.get_i64("total_count").unwrap_or(doc.get_i32("total_count").map(|v| v as i64).unwrap_or(0)),
+        error_rate: doc.get_f64("error_rate").unwrap_or(0.0),
+        log_rate: doc.get_f64("log_rate").unwrap_or(0.0),
+        top_patterns,
+        anomaly_detected: doc.get_bool("anomaly_detected").unwrap_or(false),
+        computed_at: doc.get_datetime("computed_at").ok()?.to_chrono(),
+    })
+}
+
+/// Insert a batch of log entries with proper BSON Date types
 pub async fn insert_log_entries(db: &Database, entries: &[LogEntry]) -> Result<u64, AlaError> {
     if entries.is_empty() {
         return Ok(0);
     }
 
-    let collection = db.collection::<LogEntry>("log_entries");
-    let docs: Vec<LogEntry> = entries.to_vec();
+    let collection = db.collection::<Document>("log_entries");
+    let docs: Vec<Document> = entries.iter().map(log_entry_to_doc).collect();
     let result = collection.insert_many(docs).await?;
     Ok(result.inserted_ids.len() as u64)
 }
 
 /// Search log entries with filters and pagination
 pub async fn search_logs(db: &Database, query: &SearchQuery) -> Result<SearchResult, AlaError> {
-    let collection = db.collection::<LogEntry>("log_entries");
+    let collection = db.collection::<Document>("log_entries");
 
     let mut filter = Document::new();
 
@@ -77,7 +167,8 @@ pub async fn search_logs(db: &Database, query: &SearchQuery) -> Result<SearchRes
         .build();
 
     let cursor = collection.find(filter).with_options(options).await?;
-    let entries: Vec<LogEntry> = cursor.try_collect().await?;
+    let docs: Vec<Document> = cursor.try_collect().await?;
+    let entries: Vec<LogEntry> = docs.iter().filter_map(doc_to_log_entry).collect();
 
     Ok(SearchResult {
         entries,
@@ -111,10 +202,10 @@ pub async fn get_sources(db: &Database) -> Result<Vec<SourceInfo>, AlaError> {
         sources.push(SourceInfo {
             name: doc.get_str("_id").unwrap_or("unknown").to_string(),
             file_path: doc.get_str("file_path").unwrap_or("").to_string(),
-            log_count: doc.get_i64("log_count").unwrap_or(0),
+            log_count: doc.get_i64("log_count").unwrap_or(doc.get_i32("log_count").map(|v| v as i64).unwrap_or(0)),
             last_seen: doc.get_datetime("last_seen").ok().map(|d| d.to_chrono()),
-            error_count: doc.get_i64("error_count").unwrap_or(0),
-            warn_count: doc.get_i64("warn_count").unwrap_or(0),
+            error_count: doc.get_i64("error_count").unwrap_or(doc.get_i32("error_count").map(|v| v as i64).unwrap_or(0)),
+            warn_count: doc.get_i64("warn_count").unwrap_or(doc.get_i32("warn_count").map(|v| v as i64).unwrap_or(0)),
         });
     }
 
@@ -128,10 +219,10 @@ pub async fn get_total_count(db: &Database) -> Result<u64, AlaError> {
     Ok(count)
 }
 
-/// Insert analytics snapshot
+/// Insert analytics snapshot with proper BSON dates
 pub async fn insert_analytics_snapshot(db: &Database, snapshot: &AnalyticsSnapshot) -> Result<(), AlaError> {
-    let collection = db.collection::<AnalyticsSnapshot>("analytics_snapshots");
-    collection.insert_one(snapshot.clone()).await?;
+    let collection = db.collection::<Document>("analytics_snapshots");
+    collection.insert_one(analytics_to_doc(snapshot)).await?;
     Ok(())
 }
 
@@ -153,7 +244,7 @@ pub async fn get_latest_analytics(db: &Database) -> Result<Vec<AnalyticsSnapshot
     let mut snapshots = Vec::new();
 
     while let Some(doc) = cursor.try_next().await? {
-        if let Ok(snapshot) = mongodb::bson::from_document::<AnalyticsSnapshot>(doc) {
+        if let Some(snapshot) = doc_to_analytics(&doc) {
             snapshots.push(snapshot);
         }
     }
@@ -167,7 +258,7 @@ pub async fn get_analytics_history(
     source: Option<&str>,
     hours: u64,
 ) -> Result<Vec<AnalyticsSnapshot>, AlaError> {
-    let collection = db.collection::<AnalyticsSnapshot>("analytics_snapshots");
+    let collection = db.collection::<Document>("analytics_snapshots");
     let since = Utc::now() - chrono::Duration::hours(hours as i64);
 
     let mut filter = doc! {
@@ -183,15 +274,24 @@ pub async fn get_analytics_history(
         .build();
 
     let cursor = collection.find(filter).with_options(options).await?;
-    let snapshots: Vec<AnalyticsSnapshot> = cursor.try_collect().await?;
+    let docs: Vec<Document> = cursor.try_collect().await?;
+    let snapshots: Vec<AnalyticsSnapshot> = docs.iter().filter_map(doc_to_analytics).collect();
 
     Ok(snapshots)
 }
 
 /// Insert AI-generated summary
 pub async fn insert_summary(db: &Database, summary: &LogSummary) -> Result<(), AlaError> {
-    let collection = db.collection::<LogSummary>("summaries");
-    collection.insert_one(summary.clone()).await?;
+    let collection = db.collection::<Document>("summaries");
+    let doc = doc! {
+        "window_start": bson::DateTime::from_chrono(summary.window_start),
+        "window_end": bson::DateTime::from_chrono(summary.window_end),
+        "sources": &summary.sources,
+        "summary_text": &summary.summary_text,
+        "log_count_analyzed": summary.log_count_analyzed,
+        "created_at": bson::DateTime::from_chrono(summary.created_at),
+    };
+    collection.insert_one(doc).await?;
     Ok(())
 }
 
@@ -211,7 +311,7 @@ pub async fn get_logs_for_window(
     sources: Option<&[String]>,
     limit: i64,
 ) -> Result<Vec<LogEntry>, AlaError> {
-    let collection = db.collection::<LogEntry>("log_entries");
+    let collection = db.collection::<Document>("log_entries");
 
     let mut filter = doc! {
         "timestamp": {
@@ -232,7 +332,8 @@ pub async fn get_logs_for_window(
         .build();
 
     let cursor = collection.find(filter).with_options(options).await?;
-    let entries: Vec<LogEntry> = cursor.try_collect().await?;
+    let docs: Vec<Document> = cursor.try_collect().await?;
+    let entries: Vec<LogEntry> = docs.iter().filter_map(doc_to_log_entry).collect();
 
     Ok(entries)
 }

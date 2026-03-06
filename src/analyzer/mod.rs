@@ -116,7 +116,8 @@ async fn compute_analytics(
 
     while let Some(doc) = cursor.try_next().await? {
         let level = doc.get_str("_id").unwrap_or("");
-        let count = doc.get_i64("count").unwrap_or(0);
+        let count = doc.get_i64("count")
+            .unwrap_or(doc.get_i32("count").map(|v| v as i64).unwrap_or(0));
         total_count += count;
         match level {
             "ERROR" | "FATAL" => error_count += count,
