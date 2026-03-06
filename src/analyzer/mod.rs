@@ -1,5 +1,6 @@
 pub mod patterns;
 pub mod anomaly;
+pub mod insights;
 
 use std::sync::Arc;
 use chrono::Utc;

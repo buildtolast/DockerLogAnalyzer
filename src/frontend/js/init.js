@@ -5,6 +5,7 @@
     App.init();
     Panel.initResize();
     Stream.initScrollDetection();
+    Insights.init();
 
     // View toggle buttons
     var viewBtns = document.querySelectorAll('.view-btn');

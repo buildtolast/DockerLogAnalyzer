@@ -309,6 +309,7 @@ pub async fn get_logs_for_window(
     from: DateTime<Utc>,
     to: DateTime<Utc>,
     sources: Option<&[String]>,
+    query: Option<&str>,
     limit: i64,
 ) -> Result<Vec<LogEntry>, AlaError> {
     let collection = db.collection::<Document>("log_entries");
@@ -326,8 +327,14 @@ pub async fn get_logs_for_window(
         }
     }
 
+    if let Some(q) = query {
+        if !q.is_empty() {
+            filter.insert("$text", doc! { "$search": q });
+        }
+    }
+
     let options = FindOptions::builder()
-        .sort(doc! { "timestamp": -1 })
+        .sort(doc! { "timestamp": 1 }) // chronological order for narrative
         .limit(Some(limit))
         .build();
 

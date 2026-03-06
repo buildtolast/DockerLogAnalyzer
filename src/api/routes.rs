@@ -48,14 +48,14 @@ pub async fn get_analytics_history(
     Ok(HttpResponse::Ok().json(history))
 }
 
-/// POST /api/summarize — Generate AI summary (optional)
+/// POST /api/summarize — Generate narrative summary
+/// Uses Claude API if ANTHROPIC_API_KEY is set, otherwise uses built-in narrative generator
 pub async fn summarize(
     db: web::Data<mongodb::Database>,
     config: web::Data<AppConfig>,
     body: web::Json<SummarizeRequest>,
 ) -> Result<HttpResponse, AlaError> {
-    let api_key = config.anthropic_api_key.as_ref()
-        .ok_or_else(|| AlaError::NotAvailable("AI summarization not configured (ANTHROPIC_API_KEY not set)".into()))?;
+    let api_key = config.anthropic_api_key.as_deref();
 
     let from: DateTime<Utc> = body.from.parse()
         .map_err(|_| AlaError::Parse("Invalid 'from' datetime".into()))?;
@@ -63,7 +63,8 @@ pub async fn summarize(
         .map_err(|_| AlaError::Parse("Invalid 'to' datetime".into()))?;
 
     let sources_ref = body.sources.as_deref();
-    let summary = crate::summarizer::summarize_window(&db, api_key, from, to, sources_ref).await?;
+    let query_ref = body.query.as_deref();
+    let summary = crate::summarizer::summarize_window(&db, api_key, from, to, sources_ref, query_ref).await?;
 
     Ok(HttpResponse::Ok().json(summary))
 }
@@ -72,7 +73,7 @@ pub async fn summarize(
 pub async fn health_check(
     state: web::Data<Arc<RwLock<DashboardState>>>,
     db: web::Data<mongodb::Database>,
-    config: web::Data<AppConfig>,
+    _config: web::Data<AppConfig>,
     start_time: web::Data<std::time::Instant>,
 ) -> Result<HttpResponse, AlaError> {
     let dashboard = state.read().await;
@@ -87,10 +88,20 @@ pub async fn health_check(
         mongo_connected: mongo_ok,
         sources_count: dashboard.sources.len(),
         total_logs: dashboard.total_logs,
-        ai_available: config.anthropic_api_key.is_some(),
+        ai_available: true, // Always available: local narrative or Claude API
     };
 
     Ok(HttpResponse::Ok().json(health))
+}
+
+/// GET /api/insights — Proactive analysis of log patterns
+/// Returns actionable suggestions based on current analytics state
+pub async fn get_insights(
+    state: web::Data<Arc<RwLock<DashboardState>>>,
+) -> Result<HttpResponse, AlaError> {
+    let dashboard = state.read().await;
+    let insights = crate::analyzer::insights::generate_insights(&dashboard);
+    Ok(HttpResponse::Ok().json(insights))
 }
 
 /// GET /api/config — Safe config (no secrets)

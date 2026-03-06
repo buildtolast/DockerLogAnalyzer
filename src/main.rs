@@ -157,6 +157,7 @@ async fn main() -> std::io::Result<()> {
                     .route("/summarize", web::post().to(api::routes::summarize))
                     .route("/health", web::get().to(api::routes::health_check))
                     .route("/config", web::get().to(api::routes::get_config))
+                    .route("/insights", web::get().to(api::routes::get_insights))
                     .route("/containers", web::get().to(api::routes::get_containers))
                     .route("/containers", web::post().to(api::routes::set_containers))
             )

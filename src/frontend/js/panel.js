@@ -45,13 +45,15 @@ var Panel = (function() {
       html += '</div>';
     }
 
-    // AI Summary button (only if available)
-    if (State.state.aiAvailable) {
-      html += '<div class="panel-section">';
-      html += '<button class="panel-summary-btn" onclick="Panel.requestSummary()">&#129302; Generate AI Summary</button>';
-      html += '<div id="panel-summary-result"></div>';
-      html += '</div>';
-    }
+    // Summary button — always available (uses local narrative when no API key)
+    html += '<div class="panel-section">';
+    var sq = State.state.searchQuery || '';
+    var btnLabel = sq
+      ? '&#128202; Summarize &ldquo;' + Utils.escapeHtml(sq) + '&rdquo;'
+      : '&#128202; Summarize recent activity';
+    html += '<button class="panel-summary-btn" onclick="Panel.requestSummary()">' + btnLabel + '</button>';
+    html += '<div id="panel-summary-result"></div>';
+    html += '</div>';
 
     content.innerHTML = html;
   }
@@ -64,16 +66,22 @@ var Panel = (function() {
     var resultEl = document.getElementById('panel-summary-result');
     if (!resultEl) return;
 
-    resultEl.innerHTML = '<p style="color:var(--text-muted);font-size:var(--font-size-sm);">Generating summary...</p>';
+    var sq = State.state.searchQuery || '';
+    var loadingMsg = sq
+      ? 'Generating narrative for &ldquo;' + Utils.escapeHtml(sq) + '&rdquo;...'
+      : 'Generating narrative summary...';
+    resultEl.innerHTML = '<p style="color:var(--text-muted);font-size:var(--font-size-sm);">' + loadingMsg + '</p>';
 
     var now = new Date();
     var oneHourAgo = new Date(now.getTime() - 3600000);
 
-    var body = JSON.stringify({
+    var payload = {
       from: oneHourAgo.toISOString(),
       to: now.toISOString(),
       sources: State.state.selectedLog ? [State.state.selectedLog.source] : null,
-    });
+    };
+    if (sq) payload.query = sq;
+    var body = JSON.stringify(payload);
 
     var xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/summarize', true);
@@ -82,7 +90,7 @@ var Panel = (function() {
       if (this.status === 200) {
         try {
           var result = JSON.parse(this.responseText);
-          resultEl.innerHTML = '<div class="panel-summary-text">' + Utils.escapeHtml(result.summary_text || 'No summary available') + '</div>';
+          renderSummaryResult(resultEl, result);
         } catch (e) {
           resultEl.innerHTML = '<p style="color:var(--level-error);font-size:var(--font-size-sm);">Error parsing summary</p>';
         }
@@ -94,6 +102,83 @@ var Panel = (function() {
       resultEl.innerHTML = '<p style="color:var(--level-error);font-size:var(--font-size-sm);">Network error</p>';
     };
     xhr.send(body);
+  }
+
+  function renderSummaryResult(container, result) {
+    var html = '';
+
+    // Render narrative text as paragraphs
+    var text = result.summary_text || 'No summary available';
+    var paragraphs = text.split('\n\n');
+    html += '<div class="panel-summary-text">';
+    for (var i = 0; i < paragraphs.length; i++) {
+      var p = paragraphs[i].replace(/\n/g, '<br>');
+      html += '<p>' + p + '</p>';
+    }
+    html += '</div>';
+
+    // Render log references as clickable links for navigation
+    var refs = result.references || [];
+    if (refs.length > 0) {
+      html += '<div class="panel-summary-refs">';
+      html += '<div class="panel-section-title" style="margin-top:8px;font-size:var(--font-size-xs);">Jump to related logs</div>';
+      for (var j = 0; j < refs.length; j++) {
+        var ref = refs[j];
+        var ts = ref.timestamp || '';
+        var shortTs = ts.substring(11, 19); // HH:MM:SS from ISO
+        var levelCls = Utils.levelClass(ref.level || 'UNKNOWN');
+        html += '<div class="summary-ref-link" onclick="Panel.navigateToLog(\'' + Utils.escapeHtml(ts) + '\', \'' + Utils.escapeHtml(ref.source) + '\')">';
+        html += '<span class="level-badge ' + levelCls + '" style="font-size:9px;padding:1px 4px;">' + Utils.escapeHtml(ref.level) + '</span> ';
+        html += '<span style="color:var(--text-muted);font-size:var(--font-size-xs);">' + shortTs + '</span> ';
+        html += '<span style="color:' + Utils.sourceColor(ref.source || '') + ';font-size:var(--font-size-xs);">' + Utils.escapeHtml(ref.source) + '</span> ';
+        html += '<span style="font-size:var(--font-size-xs);">' + Utils.escapeHtml(ref.message) + '</span>';
+        html += '</div>';
+      }
+      html += '</div>';
+    }
+
+    container.innerHTML = html;
+  }
+
+  function navigateToLog(timestamp, source) {
+    // Switch to search view and search for logs around this timestamp
+    if (!timestamp) return;
+    var ts = new Date(timestamp);
+    // Create a 2-minute window around the event
+    var from = new Date(ts.getTime() - 60000);
+    var to = new Date(ts.getTime() + 60000);
+
+    // Set search filters
+    State.state.searchSource = source || '';
+    State.state.searchTimeRange = 'custom';
+    State.state.searchPage = 1;
+
+    // Switch to search view
+    State.setView('search');
+
+    // Update the source filter dropdown
+    var sourceEl = document.getElementById('source-filter');
+    if (sourceEl) sourceEl.value = source || '';
+
+    // Execute a custom search with the time window
+    var params = '?limit=50&page=1';
+    if (source) params += '&source=' + encodeURIComponent(source);
+    params += '&from=' + encodeURIComponent(from.toISOString());
+    params += '&to=' + encodeURIComponent(to.toISOString());
+
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', '/api/logs' + params, true);
+    xhr.onload = function() {
+      if (this.status === 200) {
+        try {
+          var results = JSON.parse(this.responseText);
+          State.setSearchResults(results);
+        } catch (e) {
+          console.error('Search parse error:', e);
+        }
+      }
+    };
+    xhr.send();
   }
 
   // Resizable panel
@@ -144,6 +229,7 @@ var Panel = (function() {
     render: render,
     close: close,
     requestSummary: requestSummary,
+    navigateToLog: navigateToLog,
     initResize: initResize,
   };
 })();

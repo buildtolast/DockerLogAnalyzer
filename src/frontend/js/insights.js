@@ -1,0 +1,232 @@
+// === Proactive Insights ===
+var Insights = (function() {
+  var container = null;
+  var refreshTimer = null;
+  var lastInsights = [];
+
+  function init() {
+    container = document.getElementById('insights-bar');
+    if (!container) return;
+
+    // Fetch insights when we first connect and have analytics
+    State.on('analyticsChanged', function() {
+      fetch();
+    });
+
+    // Also fetch on initial load after a short delay
+    setTimeout(fetch, 3000);
+
+    // Periodic refresh every 60s
+    refreshTimer = setInterval(fetch, 60000);
+  }
+
+  function fetch() {
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', '/api/insights', true);
+    xhr.onload = function() {
+      if (this.status === 200) {
+        try {
+          var insights = JSON.parse(this.responseText);
+          lastInsights = insights;
+          render(insights);
+        } catch (e) {
+          console.error('Insights parse error:', e);
+        }
+      }
+    };
+    xhr.send();
+  }
+
+  function render(insights) {
+    if (!container) return;
+
+    if (!insights || insights.length === 0) {
+      container.style.display = 'none';
+      return;
+    }
+
+    container.style.display = '';
+
+    var html = '';
+    for (var i = 0; i < insights.length; i++) {
+      var ins = insights[i];
+      var severityCls = 'insight-' + ins.severity;
+      var icon = ins.severity === 'critical' ? '&#9888;'
+               : ins.severity === 'warning' ? '&#9888;'
+               : '&#10003;';
+
+      html += '<div class="insight-card ' + severityCls + '">';
+      html += '<div class="insight-header">';
+      html += '<span class="insight-icon">' + icon + '</span>';
+      html += '<span class="insight-title">' + Utils.escapeHtml(ins.title) + '</span>';
+      html += '</div>';
+      html += '<div class="insight-desc">' + Utils.escapeHtml(ins.description) + '</div>';
+      html += '<div class="insight-actions">';
+
+      // "Explore" button — sets search filters and switches to search view
+      var hasAction = ins.source || ins.suggested_query || ins.suggested_level;
+      if (hasAction) {
+        html += '<button class="insight-action-btn" onclick="Insights.explore(' + i + ')">Explore</button>';
+      }
+
+      // "Summarize" button — triggers narrative summary for this insight
+      if (ins.source) {
+        html += '<button class="insight-action-btn insight-action-summarize" onclick="Insights.summarize(' + i + ')">Summarize</button>';
+      }
+
+      html += '</div>';
+      html += '</div>';
+    }
+
+    container.innerHTML = html;
+  }
+
+  function explore(index) {
+    if (index < 0 || index >= lastInsights.length) return;
+    var ins = lastInsights[index];
+
+    // Set search filters based on the insight
+    if (ins.suggested_query) {
+      State.state.searchQuery = ins.suggested_query;
+      var searchInput = document.getElementById('search-input');
+      if (searchInput) searchInput.value = ins.suggested_query;
+    } else {
+      State.state.searchQuery = '';
+      var searchInput2 = document.getElementById('search-input');
+      if (searchInput2) searchInput2.value = '';
+    }
+
+    if (ins.suggested_level) {
+      State.state.searchLevel = ins.suggested_level;
+      var levelFilter = document.getElementById('level-filter');
+      if (levelFilter) levelFilter.value = ins.suggested_level;
+    }
+
+    if (ins.source) {
+      State.state.searchSource = ins.source;
+      var sourceFilter = document.getElementById('source-filter');
+      if (sourceFilter) sourceFilter.value = ins.source;
+    }
+
+    State.state.searchTimeRange = '1h';
+    var timeFilter = document.getElementById('time-filter');
+    if (timeFilter) timeFilter.value = '1h';
+
+    State.state.searchPage = 1;
+
+    // Switch to search view and execute
+    State.setView('search');
+    Search.execute();
+  }
+
+  function summarize(index) {
+    if (index < 0 || index >= lastInsights.length) return;
+    var ins = lastInsights[index];
+
+    // First explore to set the right filters and show the search view
+    explore(index);
+
+    // Then, after a brief delay to let the view switch, trigger a summary
+    setTimeout(function() {
+      // We need a log entry selected to show the panel with summary button
+      // Instead, directly call the summarize API and show results in a temporary panel
+      var now = new Date();
+      var oneHourAgo = new Date(now.getTime() - 3600000);
+
+      var payload = {
+        from: oneHourAgo.toISOString(),
+        to: now.toISOString(),
+      };
+      if (ins.source) payload.sources = [ins.source];
+      if (ins.suggested_query) payload.query = ins.suggested_query;
+
+      var xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/summarize', true);
+      xhr.setRequestHeader('Content-Type', 'application/json');
+      xhr.onload = function() {
+        if (this.status === 200) {
+          try {
+            var result = JSON.parse(this.responseText);
+            showSummaryOverlay(result, ins);
+          } catch (e) {
+            console.error('Summary parse error:', e);
+          }
+        }
+      };
+      xhr.send(JSON.stringify(payload));
+    }, 300);
+  }
+
+  function showSummaryOverlay(result, insight) {
+    // Remove existing overlay if present
+    var existing = document.getElementById('insight-summary-overlay');
+    if (existing) existing.remove();
+
+    var overlay = document.createElement('div');
+    overlay.id = 'insight-summary-overlay';
+    overlay.className = 'insight-overlay';
+
+    var html = '<div class="insight-overlay-content">';
+    html += '<div class="insight-overlay-header">';
+    html += '<h3>' + Utils.escapeHtml(insight.title) + ' — Summary</h3>';
+    html += '<button class="panel-close-btn" onclick="Insights.closeOverlay()">&times;</button>';
+    html += '</div>';
+
+    // Render narrative text
+    var text = result.summary_text || 'No summary available';
+    var paragraphs = text.split('\n\n');
+    html += '<div class="panel-summary-text">';
+    for (var i = 0; i < paragraphs.length; i++) {
+      html += '<p>' + paragraphs[i].replace(/\n/g, '<br>') + '</p>';
+    }
+    html += '</div>';
+
+    // Render references
+    var refs = result.references || [];
+    if (refs.length > 0) {
+      html += '<div class="panel-summary-refs">';
+      html += '<div class="panel-section-title" style="margin-top:8px;font-size:var(--font-size-xs);">Jump to related logs</div>';
+      for (var j = 0; j < refs.length; j++) {
+        var ref = refs[j];
+        var ts = ref.timestamp || '';
+        var shortTs = ts.substring(11, 19);
+        var levelCls = Utils.levelClass(ref.level || 'UNKNOWN');
+        html += '<div class="summary-ref-link" onclick="Panel.navigateToLog(\'' + Utils.escapeHtml(ts) + '\', \'' + Utils.escapeHtml(ref.source) + '\');Insights.closeOverlay();">';
+        html += '<span class="level-badge ' + levelCls + '" style="font-size:9px;padding:1px 4px;">' + Utils.escapeHtml(ref.level) + '</span> ';
+        html += '<span style="color:var(--text-muted);font-size:var(--font-size-xs);">' + shortTs + '</span> ';
+        html += '<span style="color:' + Utils.sourceColor(ref.source || '') + ';font-size:var(--font-size-xs);">' + Utils.escapeHtml(ref.source) + '</span> ';
+        html += '<span style="font-size:var(--font-size-xs);">' + Utils.escapeHtml(ref.message) + '</span>';
+        html += '</div>';
+      }
+      html += '</div>';
+    }
+
+    html += '<div style="margin-top:12px;text-align:right;">';
+    html += '<span style="color:var(--text-muted);font-size:var(--font-size-xs);">Analyzed ' + (result.log_count_analyzed || 0) + ' log entries</span>';
+    html += '</div>';
+    html += '</div>';
+
+    overlay.innerHTML = html;
+
+    // Close on backdrop click
+    overlay.addEventListener('click', function(e) {
+      if (e.target === overlay) Insights.closeOverlay();
+    });
+
+    document.body.appendChild(overlay);
+  }
+
+  function closeOverlay() {
+    var overlay = document.getElementById('insight-summary-overlay');
+    if (overlay) overlay.remove();
+  }
+
+  return {
+    init: init,
+    fetch: fetch,
+    explore: explore,
+    summarize: summarize,
+    showSummaryOverlay: showSummaryOverlay,
+    closeOverlay: closeOverlay,
+  };
+})();

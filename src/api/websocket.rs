@@ -14,7 +14,7 @@ pub async fn ws_handler(
     body: web::Payload,
     ws_clients: web::Data<WsClients>,
     state: web::Data<Arc<RwLock<DashboardState>>>,
-    config: web::Data<crate::config::AppConfig>,
+    _config: web::Data<crate::config::AppConfig>,
 ) -> Result<HttpResponse, actix_web::Error> {
     let (response, mut session, mut msg_stream) = actix_ws::handle(&req, body)?;
 
@@ -25,7 +25,7 @@ pub async fn ws_handler(
         let msg = WsMessage::Connected {
             sources,
             total_logs: dashboard.total_logs,
-            ai_available: config.anthropic_api_key.is_some(),
+            ai_available: true, // Always available: local narrative or Claude API
         };
         if let Ok(json) = serde_json::to_string(&msg) {
             let _ = session.text(json).await;

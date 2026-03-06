@@ -147,5 +147,43 @@
   font-size: var(--font-size-sm);
   color: var(--text-primary);
   line-height: 1.6;
-  white-space: pre-wrap;
+}
+
+.panel-summary-text p {
+  margin: 0 0 10px 0;
+}
+
+.panel-summary-text p:last-child {
+  margin-bottom: 0;
+}
+
+/* Log reference links in summary */
+.panel-summary-refs {
+  margin-top: 8px;
+}
+
+.summary-ref-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  margin: 2px 0;
+  background: var(--bg-body);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  overflow: hidden;
+}
+
+.summary-ref-link:hover {
+  border-color: var(--accent);
+  background: var(--accent-muted);
+}
+
+.summary-ref-link span:last-child {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

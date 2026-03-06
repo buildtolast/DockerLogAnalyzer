@@ -92,6 +92,15 @@ pub struct PatternGroup {
 
 // ─── AI Summaries ────────────────────────────────────────────
 
+/// A notable log entry reference for frontend navigation
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LogReference {
+    pub timestamp: DateTime<Utc>,
+    pub source: String,
+    pub level: String,
+    pub message: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LogSummary {
     #[serde(rename = "_id", skip_serializing_if = "Option::is_none")]
@@ -102,6 +111,9 @@ pub struct LogSummary {
     pub summary_text: String,
     pub log_count_analyzed: i64,
     pub created_at: DateTime<Utc>,
+    /// Notable log references for frontend navigation (clickable links to logs)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub references: Vec<LogReference>,
 }
 
 // ─── Search ──────────────────────────────────────────────────
@@ -189,6 +201,8 @@ pub struct SummarizeRequest {
     pub from: String,
     pub to: String,
     pub sources: Option<Vec<String>>,
+    /// Optional search keyword — when set, summary focuses on matching logs
+    pub query: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -200,6 +214,24 @@ pub struct HealthResponse {
     pub sources_count: usize,
     pub total_logs: u64,
     pub ai_available: bool,
+}
+
+// ─── Insights (proactive log analysis) ───────────────────────
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Insight {
+    /// "critical", "warning", "info"
+    pub severity: String,
+    /// Short title, e.g. "Error spike in web-api"
+    pub title: String,
+    /// Longer description of what happened
+    pub description: String,
+    /// Source to filter on when exploring
+    pub source: Option<String>,
+    /// Suggested search query keyword
+    pub suggested_query: Option<String>,
+    /// Suggested level filter
+    pub suggested_level: Option<String>,
 }
 
 // ─── Container Filter (runtime-mutable) ─────────────────────
