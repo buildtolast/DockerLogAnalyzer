@@ -1,4 +1,4 @@
-use crate::error::AlaError;
+use crate::error::DlaError;
 use serde::{Deserialize, Serialize};
 
 const CLAUDE_API_URL: &str = "https://api.anthropic.com/v1/messages";
@@ -30,7 +30,7 @@ struct ContentBlock {
 }
 
 /// Call Claude API to generate a log summary
-pub async fn call_claude(api_key: &str, prompt: &str) -> Result<String, AlaError> {
+pub async fn call_claude(api_key: &str, prompt: &str) -> Result<String, DlaError> {
     let client = reqwest::Client::new();
 
     let request = ClaudeRequest {
@@ -50,18 +50,18 @@ pub async fn call_claude(api_key: &str, prompt: &str) -> Result<String, AlaError
         .json(&request)
         .send()
         .await
-        .map_err(|e| AlaError::Anthropic(format!("Request failed: {}", e)))?;
+        .map_err(|e| DlaError::Anthropic(format!("Request failed: {}", e)))?;
 
     if !response.status().is_success() {
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
-        return Err(AlaError::Anthropic(format!("API error ({}): {}", status, body)));
+        return Err(DlaError::Anthropic(format!("API error ({}): {}", status, body)));
     }
 
     let claude_response: ClaudeResponse = response
         .json()
         .await
-        .map_err(|e| AlaError::Anthropic(format!("Response parse error: {}", e)))?;
+        .map_err(|e| DlaError::Anthropic(format!("Response parse error: {}", e)))?;
 
     let text = claude_response.content
         .iter()
@@ -71,7 +71,7 @@ pub async fn call_claude(api_key: &str, prompt: &str) -> Result<String, AlaError
         .join("\n");
 
     if text.is_empty() {
-        return Err(AlaError::Anthropic("Empty response from Claude".into()));
+        return Err(DlaError::Anthropic("Empty response from Claude".into()));
     }
 
     Ok(text)

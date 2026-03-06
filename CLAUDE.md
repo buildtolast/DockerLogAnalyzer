@@ -1,4 +1,4 @@
-# App Log Analysis — Project Memory
+# Docker Log Analyzer — Project Memory
 
 ## Project Overview
 Real-time application log aggregation, analysis, and visualization dashboard. Rust/actix-web server with embedded single-file HTML frontend. Collects logs from files and Docker containers, streams entries in real-time via WebSocket, detects error patterns and anomalies, generates narrative summaries, and surfaces proactive insights — all with only MongoDB as an external dependency.
@@ -10,7 +10,7 @@ Real-time application log aggregation, analysis, and visualization dashboard. Ru
 - `src/lib.rs` — Module root
 - `src/config.rs` — CLI args (clap) + env vars, validation, `AppConfig`, `SafeConfig`
 - `src/models.rs` — All data types: `LogEntry`, `LogLevel`, `AnalyticsSnapshot`, `PatternGroup`, `LogSummary`, `LogReference`, `Insight`, `DashboardState`, `WsMessage`, etc.
-- `src/error.rs` — `AlaError` enum with actix ResponseError (HTTP status mapping)
+- `src/error.rs` — `DlaError` enum with actix ResponseError (HTTP status mapping)
 
 ### Database
 - `src/db/mod.rs` — MongoDB init, index creation (5 indexes on log_entries, 2 on analytics_snapshots)

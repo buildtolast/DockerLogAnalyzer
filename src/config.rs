@@ -2,9 +2,9 @@ use clap::Parser;
 use serde::Serialize;
 use std::collections::HashSet;
 
-/// Application Log Analysis — Docker container log aggregation & analytics dashboard
+/// Docker Log Analyzer — Docker container log aggregation & analytics dashboard
 #[derive(Parser, Clone, Debug)]
-#[command(name = "ala", version, about)]
+#[command(name = "dla", version, about)]
 pub struct AppConfig {
     /// Directory to watch for log files
     #[arg(long, env = "LOG_DIR", default_value = "./logs")]
@@ -15,7 +15,7 @@ pub struct AppConfig {
     pub mongodb_uri: String,
 
     /// MongoDB database name
-    #[arg(long, env = "MONGODB_DATABASE", default_value = "app_log_analysis")]
+    #[arg(long, env = "MONGODB_DATABASE", default_value = "docker_log_analyzer")]
     pub mongodb_database: String,
 
     /// Analytics recomputation interval in seconds

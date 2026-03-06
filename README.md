@@ -1,4 +1,4 @@
-# App Log Analysis
+# Docker Log Analyzer
 
 Real-time application log aggregation, analysis, and visualization dashboard. Built with Rust (actix-web) and an embedded single-file HTML frontend. Automatically discovers log sources from files and Docker containers, streams entries in real-time, detects error patterns and anomalies, and generates narrative summaries — all without external dependencies beyond MongoDB.
 
@@ -6,8 +6,8 @@ Real-time application log aggregation, analysis, and visualization dashboard. Bu
 
 ```bash
 # Clone and run with demo data
-git clone git@github.com:buildtolast/ApplictionLogAnalyzer.git
-cd ApplictionLogAnalyzer
+git clone git@github.com:buildtolast/DockerLogAnalyzer.git
+cd DockerLogAnalyzer
 ./run.sh --demo
 
 # Open dashboard
@@ -70,7 +70,7 @@ All options can be set via CLI flags or environment variables:
 |----------|---------|-------------|
 | `LOG_DIR` | `./logs` | Directory to watch for log files (.log, .txt, .json, .out) |
 | `MONGODB_URI` | `mongodb://localhost:27017` | MongoDB connection string |
-| `MONGODB_DATABASE` | `app_log_analysis` | Database name |
+| `MONGODB_DATABASE` | `docker_log_analyzer` | Database name |
 | `POLL_INTERVAL_SECS` | `10` | Analytics computation interval |
 | `LOG_RETENTION_DAYS` | `30` | Auto-delete logs older than this |
 | `SERVER_HOST` | `0.0.0.0` | HTTP server bind address |

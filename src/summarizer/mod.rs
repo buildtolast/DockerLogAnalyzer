@@ -6,7 +6,7 @@ use mongodb::Database;
 use tracing::{info, warn};
 
 use crate::db::queries;
-use crate::error::AlaError;
+use crate::error::DlaError;
 use crate::models::{LogSummary, LogEntry};
 
 /// Check if AI summarization is available (Claude API)
@@ -24,12 +24,12 @@ pub async fn summarize_window(
     to: DateTime<Utc>,
     sources: Option<&[String]>,
     query: Option<&str>,
-) -> Result<LogSummary, AlaError> {
+) -> Result<LogSummary, DlaError> {
     // Fetch logs for the window (chronological order)
     let entries = queries::get_logs_for_window(db, from, to, sources, query, 200).await?;
 
     if entries.is_empty() {
-        return Err(AlaError::NotFound("No logs found in the specified time window".into()));
+        return Err(DlaError::NotFound("No logs found in the specified time window".into()));
     }
 
     info!(

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================================
-# ApplicationLogAnalysis — run.sh
+# DockerLogAnalyzer — run.sh
 # ============================================================================
 # Usage:
 #   ./run.sh                      # Run with defaults (local MongoDB, ./logs/)
@@ -17,7 +17,7 @@ set -euo pipefail
 
 # ── MongoDB ────────────────────────────────────────────────────────────────
 export MONGODB_URI="${MONGODB_URI:-mongodb://localhost:27017}"
-export MONGODB_DATABASE="${MONGODB_DATABASE:-app_log_analysis}"
+export MONGODB_DATABASE="${MONGODB_DATABASE:-docker_log_analyzer}"
 
 # ── Log Collection ─────────────────────────────────────────────────────────
 export LOG_DIR="${LOG_DIR:-./logs}"
@@ -44,7 +44,7 @@ export RUST_LOG="${RUST_LOG:-info}"
 # ============================================================================
 
 print_help() {
-    echo "ApplicationLogAnalysis — Docker Container Log Aggregation & Analytics"
+    echo "DockerLogAnalyzer — Docker Container Log Aggregation & Analytics"
     echo ""
     echo "Usage:"
     echo "  ./run.sh                Run from source with cargo (default)"
@@ -58,7 +58,7 @@ print_help() {
     echo ""
     echo "Environment Variables:"
     echo "  MONGODB_URI             MongoDB connection string              (default: mongodb://localhost:27017)"
-    echo "  MONGODB_DATABASE        Database name                          (default: app_log_analysis)"
+    echo "  MONGODB_DATABASE        Database name                          (default: docker_log_analyzer)"
     echo "  LOG_DIR                 Directory to watch for log files       (default: ./logs)"
     echo "  POLL_INTERVAL_SECS      Analytics recompute interval (sec)     (default: 10)"
     echo "  LOG_RETENTION_DAYS      Auto-delete logs older than N days     (default: 30)"
@@ -81,7 +81,7 @@ print_help() {
 
 print_config() {
     echo "┌───────────────────────────────────────────────────────────┐"
-    echo "│  App Log Analysis                                         │"
+    echo "│  Docker Log Analyzer                                         │"
     echo "├───────────────────────────────────────────────────────────┤"
     echo "│  MongoDB:        ${MONGODB_URI}/${MONGODB_DATABASE}"
     echo "│  Log Dir:        ${LOG_DIR}"
@@ -147,7 +147,7 @@ run_release() {
 
     echo "Starting release binary..."
     echo ""
-    ./target/release/app-log-analysis "${ARGS[@]}"
+    ./target/release/docker-log-analyzer "${ARGS[@]}"
 }
 
 run_full() {

@@ -103,6 +103,6 @@
     // Initial search (loads recent logs)
     Search.execute();
 
-    console.log('App Log Analysis initialized');
+    console.log('Docker Log Analyzer initialized');
   });
 })();

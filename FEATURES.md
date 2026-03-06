@@ -1,6 +1,6 @@
 # Features
 
-A comprehensive catalog of App Log Analysis capabilities.
+A comprehensive catalog of Docker Log Analyzer capabilities.
 
 ## Log Collection
 

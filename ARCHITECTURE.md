@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes the system architecture, data flow, and internal design of App Log Analysis.
+This document describes the system architecture, data flow, and internal design of Docker Log Analyzer.
 
 ## High-Level Architecture
 
@@ -461,7 +461,7 @@ Each Docker container also gets its own spawned streaming task, managed by the D
 
 ## Error Handling
 
-The `AlaError` enum maps to HTTP status codes:
+The `DlaError` enum maps to HTTP status codes:
 
 | Variant | HTTP Status | Use |
 |---------|------------|-----|

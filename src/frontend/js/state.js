@@ -5,7 +5,7 @@ var State = (function() {
     // Connection
     connected: false,
     // Views
-    currentView: localStorage.getItem('ala_view') || 'search',
+    currentView: localStorage.getItem('dla_view') || 'search',
     // Search
     searchQuery: '',
     searchLevel: '',
@@ -26,7 +26,7 @@ var State = (function() {
     // Panel
     selectedLog: null,
     panelVisible: false,
-    panelWidth: parseInt(localStorage.getItem('ala_panel_w')) || 380,
+    panelWidth: parseInt(localStorage.getItem('dla_panel_w')) || 380,
     // Config
     aiAvailable: false,
     totalLogs: 0,
@@ -34,7 +34,7 @@ var State = (function() {
     // Container filter
     containers: [],
     // Suppressed insight patterns
-    suppressed: JSON.parse(localStorage.getItem('ala_suppressed') || '[]'),
+    suppressed: JSON.parse(localStorage.getItem('dla_suppressed') || '[]'),
   };
 
   function on(event, callback) {
@@ -61,7 +61,7 @@ var State = (function() {
 
   function setView(view) {
     state.currentView = view;
-    localStorage.setItem('ala_view', view);
+    localStorage.setItem('dla_view', view);
     emit('viewChanged', view);
   }
 
@@ -129,7 +129,7 @@ var State = (function() {
 
   function setPanelWidth(w) {
     state.panelWidth = w;
-    localStorage.setItem('ala_panel_w', w);
+    localStorage.setItem('dla_panel_w', w);
     emit('panelResized', w);
   }
 
@@ -155,7 +155,7 @@ var State = (function() {
 
   function setSuppressed(list) {
     state.suppressed = list;
-    localStorage.setItem('ala_suppressed', JSON.stringify(list));
+    localStorage.setItem('dla_suppressed', JSON.stringify(list));
     emit('suppressedChanged', list);
   }
 

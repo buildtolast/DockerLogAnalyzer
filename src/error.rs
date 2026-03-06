@@ -1,7 +1,7 @@
 use actix_web::{HttpResponse, ResponseError};
 
 #[derive(Debug, thiserror::Error)]
-pub enum AlaError {
+pub enum DlaError {
     #[error("MongoDB error: {0}")]
     Mongo(#[from] mongodb::error::Error),
 
@@ -36,7 +36,7 @@ pub enum AlaError {
     NotAvailable(String),
 }
 
-impl ResponseError for AlaError {
+impl ResponseError for DlaError {
     fn error_response(&self) -> HttpResponse {
         let status = self.status_code();
         let body = serde_json::json!({
@@ -49,10 +49,10 @@ impl ResponseError for AlaError {
     fn status_code(&self) -> actix_web::http::StatusCode {
         use actix_web::http::StatusCode;
         match self {
-            AlaError::NotFound(_) => StatusCode::NOT_FOUND,
-            AlaError::NotAvailable(_) => StatusCode::NOT_FOUND,
-            AlaError::Config(_) | AlaError::Parse(_) => StatusCode::BAD_REQUEST,
-            AlaError::Api(_) => StatusCode::BAD_REQUEST,
+            DlaError::NotFound(_) => StatusCode::NOT_FOUND,
+            DlaError::NotAvailable(_) => StatusCode::NOT_FOUND,
+            DlaError::Config(_) | DlaError::Parse(_) => StatusCode::BAD_REQUEST,
+            DlaError::Api(_) => StatusCode::BAD_REQUEST,
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }

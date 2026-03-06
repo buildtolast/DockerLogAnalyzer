@@ -14,9 +14,9 @@ FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y ca-certificates && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY --from=builder /app/target/release/app-log-analysis /app/ala
+COPY --from=builder /app/target/release/docker-log-analyzer /app/dla
 RUN mkdir -p /app/logs
 
 EXPOSE 8080
 
-CMD ["/app/ala"]
+CMD ["/app/dla"]

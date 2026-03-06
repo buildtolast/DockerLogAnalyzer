@@ -37,7 +37,7 @@ pub async fn get_top_patterns(
     source: &str,
     from: DateTime<Utc>,
     to: DateTime<Utc>,
-) -> Result<Vec<PatternGroup>, crate::error::AlaError> {
+) -> Result<Vec<PatternGroup>, crate::error::DlaError> {
     let collection = db.collection::<mongodb::bson::Document>("log_entries");
 
     // Fetch recent error/warn messages for this source

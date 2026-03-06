@@ -9,7 +9,7 @@ pub async fn check_anomaly(
     db: &Database,
     source: &str,
     current_error_rate: f64,
-) -> Result<bool, crate::error::AlaError> {
+) -> Result<bool, crate::error::DlaError> {
     if current_error_rate <= 0.0 {
         return Ok(false);
     }

@@ -3,7 +3,7 @@ use futures::TryStreamExt;
 use mongodb::bson::{self, doc, Document, Bson};
 use mongodb::Database;
 use mongodb::options::FindOptions;
-use crate::error::AlaError;
+use crate::error::DlaError;
 use crate::models::{LogEntry, AnalyticsSnapshot, LogSummary, SearchQuery, SearchResult, SourceInfo, LogLevel};
 
 /// Convert a LogEntry to a BSON Document with proper Date types
@@ -97,7 +97,7 @@ fn doc_to_analytics(doc: &Document) -> Option<AnalyticsSnapshot> {
 }
 
 /// Insert a batch of log entries with proper BSON Date types
-pub async fn insert_log_entries(db: &Database, entries: &[LogEntry]) -> Result<u64, AlaError> {
+pub async fn insert_log_entries(db: &Database, entries: &[LogEntry]) -> Result<u64, DlaError> {
     if entries.is_empty() {
         return Ok(0);
     }
@@ -109,7 +109,7 @@ pub async fn insert_log_entries(db: &Database, entries: &[LogEntry]) -> Result<u
 }
 
 /// Search log entries with filters and pagination
-pub async fn search_logs(db: &Database, query: &SearchQuery) -> Result<SearchResult, AlaError> {
+pub async fn search_logs(db: &Database, query: &SearchQuery) -> Result<SearchResult, DlaError> {
     let collection = db.collection::<Document>("log_entries");
 
     let mut filter = Document::new();
@@ -180,7 +180,7 @@ pub async fn search_logs(db: &Database, query: &SearchQuery) -> Result<SearchRes
 }
 
 /// Get distinct sources with counts
-pub async fn get_sources(db: &Database) -> Result<Vec<SourceInfo>, AlaError> {
+pub async fn get_sources(db: &Database) -> Result<Vec<SourceInfo>, DlaError> {
     let collection = db.collection::<Document>("log_entries");
 
     let pipeline = vec![
@@ -213,21 +213,21 @@ pub async fn get_sources(db: &Database) -> Result<Vec<SourceInfo>, AlaError> {
 }
 
 /// Get total log count
-pub async fn get_total_count(db: &Database) -> Result<u64, AlaError> {
+pub async fn get_total_count(db: &Database) -> Result<u64, DlaError> {
     let collection = db.collection::<Document>("log_entries");
     let count = collection.count_documents(doc! {}).await? as u64;
     Ok(count)
 }
 
 /// Insert analytics snapshot with proper BSON dates
-pub async fn insert_analytics_snapshot(db: &Database, snapshot: &AnalyticsSnapshot) -> Result<(), AlaError> {
+pub async fn insert_analytics_snapshot(db: &Database, snapshot: &AnalyticsSnapshot) -> Result<(), DlaError> {
     let collection = db.collection::<Document>("analytics_snapshots");
     collection.insert_one(analytics_to_doc(snapshot)).await?;
     Ok(())
 }
 
 /// Get latest analytics snapshots (one per source)
-pub async fn get_latest_analytics(db: &Database) -> Result<Vec<AnalyticsSnapshot>, AlaError> {
+pub async fn get_latest_analytics(db: &Database) -> Result<Vec<AnalyticsSnapshot>, DlaError> {
     let collection = db.collection::<Document>("analytics_snapshots");
 
     let pipeline = vec![
@@ -257,7 +257,7 @@ pub async fn get_analytics_history(
     db: &Database,
     source: Option<&str>,
     hours: u64,
-) -> Result<Vec<AnalyticsSnapshot>, AlaError> {
+) -> Result<Vec<AnalyticsSnapshot>, DlaError> {
     let collection = db.collection::<Document>("analytics_snapshots");
     let since = Utc::now() - chrono::Duration::hours(hours as i64);
 
@@ -281,7 +281,7 @@ pub async fn get_analytics_history(
 }
 
 /// Insert AI-generated summary
-pub async fn insert_summary(db: &Database, summary: &LogSummary) -> Result<(), AlaError> {
+pub async fn insert_summary(db: &Database, summary: &LogSummary) -> Result<(), DlaError> {
     let collection = db.collection::<Document>("summaries");
     let doc = doc! {
         "window_start": bson::DateTime::from_chrono(summary.window_start),
@@ -296,7 +296,7 @@ pub async fn insert_summary(db: &Database, summary: &LogSummary) -> Result<(), A
 }
 
 /// Delete old log entries (retention)
-pub async fn delete_old_entries(db: &Database, before: DateTime<Utc>) -> Result<u64, AlaError> {
+pub async fn delete_old_entries(db: &Database, before: DateTime<Utc>) -> Result<u64, DlaError> {
     let collection = db.collection::<Document>("log_entries");
     let filter = doc! { "ingested_at": { "$lt": bson::DateTime::from_chrono(before) } };
     let result = collection.delete_many(filter).await?;
@@ -311,7 +311,7 @@ pub async fn get_logs_for_window(
     sources: Option<&[String]>,
     query: Option<&str>,
     limit: i64,
-) -> Result<Vec<LogEntry>, AlaError> {
+) -> Result<Vec<LogEntry>, DlaError> {
     let collection = db.collection::<Document>("log_entries");
 
     let mut filter = doc! {

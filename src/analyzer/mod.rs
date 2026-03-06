@@ -88,7 +88,7 @@ async fn compute_analytics(
     source: &str,
     window_start: chrono::DateTime<Utc>,
     window_end: chrono::DateTime<Utc>,
-) -> Result<AnalyticsSnapshot, crate::error::AlaError> {
+) -> Result<AnalyticsSnapshot, crate::error::DlaError> {
     let collection = db.collection::<mongodb::bson::Document>("log_entries");
 
     // Aggregate counts by level for this source in the time window

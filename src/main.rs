@@ -4,13 +4,13 @@ use actix_web::{web, App, HttpServer, middleware};
 use tokio::sync::RwLock;
 use tracing::info;
 
-use app_log_analysis::api;
-use app_log_analysis::collector;
-use app_log_analysis::analyzer;
-use app_log_analysis::config::AppConfig;
-use app_log_analysis::db;
-use app_log_analysis::frontend;
-use app_log_analysis::models::DashboardState;
+use docker_log_analyzer::api;
+use docker_log_analyzer::collector;
+use docker_log_analyzer::analyzer;
+use docker_log_analyzer::config::AppConfig;
+use docker_log_analyzer::db;
+use docker_log_analyzer::frontend;
+use docker_log_analyzer::models::DashboardState;
 
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
@@ -25,7 +25,7 @@ async fn main() -> std::io::Result<()> {
         )
         .init();
 
-    info!("Starting App Log Analysis v{}", env!("CARGO_PKG_VERSION"));
+    info!("Starting Docker Log Analyzer v{}", env!("CARGO_PKG_VERSION"));
     info!("Log directory: {}", config.log_dir);
     info!("MongoDB: {}/{}", config.mongodb_uri, config.mongodb_database);
     if !config.containers.is_empty() {

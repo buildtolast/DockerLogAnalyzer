@@ -3,7 +3,7 @@ version: '3.8'
 services:
   mongodb:
     image: mongo:7
-    container_name: ala-mongodb
+    container_name: dla-mongodb
     ports:
       - "27017:27017"
     volumes:
@@ -16,7 +16,7 @@ services:
 
   app:
     build: .
-    container_name: ala-app
+    container_name: dla-app
     ports:
       - "8080:8080"
     volumes:
@@ -24,7 +24,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
       - MONGODB_URI=mongodb://mongodb:27017
-      - MONGODB_DATABASE=app_log_analysis
+      - MONGODB_DATABASE=docker_log_analyzer
       - LOG_DIR=/app/logs
       - SERVER_HOST=0.0.0.0
       - SERVER_PORT=8080

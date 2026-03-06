@@ -8,14 +8,14 @@ use tracing::info;
 use crate::collector::SharedContainerFilter;
 use crate::config::AppConfig;
 use crate::db::queries;
-use crate::error::AlaError;
+use crate::error::DlaError;
 use crate::models::*;
 
 /// GET /api/logs — Search logs with filters and pagination
 pub async fn search_logs(
     db: web::Data<mongodb::Database>,
     query: web::Query<SearchQuery>,
-) -> Result<HttpResponse, AlaError> {
+) -> Result<HttpResponse, DlaError> {
     let result = queries::search_logs(&db, &query).await?;
     Ok(HttpResponse::Ok().json(result))
 }
@@ -23,7 +23,7 @@ pub async fn search_logs(
 /// GET /api/sources — List discovered log sources
 pub async fn get_sources(
     db: web::Data<mongodb::Database>,
-) -> Result<HttpResponse, AlaError> {
+) -> Result<HttpResponse, DlaError> {
     let sources = queries::get_sources(&db).await?;
     Ok(HttpResponse::Ok().json(sources))
 }
@@ -31,7 +31,7 @@ pub async fn get_sources(
 /// GET /api/analytics — Latest analytics snapshots
 pub async fn get_analytics(
     state: web::Data<Arc<RwLock<DashboardState>>>,
-) -> Result<HttpResponse, AlaError> {
+) -> Result<HttpResponse, DlaError> {
     let dashboard = state.read().await;
     let snapshots: Vec<&AnalyticsSnapshot> = dashboard.latest_analytics.values().collect();
     Ok(HttpResponse::Ok().json(snapshots))
@@ -41,7 +41,7 @@ pub async fn get_analytics(
 pub async fn get_analytics_history(
     db: web::Data<mongodb::Database>,
     query: web::Query<AnalyticsHistoryQuery>,
-) -> Result<HttpResponse, AlaError> {
+) -> Result<HttpResponse, DlaError> {
     let source = query.source.as_deref();
     let hours = query.hours.unwrap_or(24);
     let history = queries::get_analytics_history(&db, source, hours).await?;
@@ -54,13 +54,13 @@ pub async fn summarize(
     db: web::Data<mongodb::Database>,
     config: web::Data<AppConfig>,
     body: web::Json<SummarizeRequest>,
-) -> Result<HttpResponse, AlaError> {
+) -> Result<HttpResponse, DlaError> {
     let api_key = config.anthropic_api_key.as_deref();
 
     let from: DateTime<Utc> = body.from.parse()
-        .map_err(|_| AlaError::Parse("Invalid 'from' datetime".into()))?;
+        .map_err(|_| DlaError::Parse("Invalid 'from' datetime".into()))?;
     let to: DateTime<Utc> = body.to.parse()
-        .map_err(|_| AlaError::Parse("Invalid 'to' datetime".into()))?;
+        .map_err(|_| DlaError::Parse("Invalid 'to' datetime".into()))?;
 
     let sources_ref = body.sources.as_deref();
     let query_ref = body.query.as_deref();
@@ -75,7 +75,7 @@ pub async fn health_check(
     db: web::Data<mongodb::Database>,
     _config: web::Data<AppConfig>,
     start_time: web::Data<std::time::Instant>,
-) -> Result<HttpResponse, AlaError> {
+) -> Result<HttpResponse, DlaError> {
     let dashboard = state.read().await;
 
     // Quick MongoDB ping
@@ -98,7 +98,7 @@ pub async fn health_check(
 /// Returns actionable suggestions based on current analytics state
 pub async fn get_insights(
     state: web::Data<Arc<RwLock<DashboardState>>>,
-) -> Result<HttpResponse, AlaError> {
+) -> Result<HttpResponse, DlaError> {
     let dashboard = state.read().await;
     let insights = crate::analyzer::insights::generate_insights(&dashboard);
     Ok(HttpResponse::Ok().json(insights))
@@ -107,7 +107,7 @@ pub async fn get_insights(
 /// GET /api/config — Safe config (no secrets)
 pub async fn get_config(
     config: web::Data<AppConfig>,
-) -> Result<HttpResponse, AlaError> {
+) -> Result<HttpResponse, DlaError> {
     Ok(HttpResponse::Ok().json(config.safe_subset()))
 }
 
@@ -115,7 +115,7 @@ pub async fn get_config(
 pub async fn set_containers(
     body: web::Json<ContainerFilterRequest>,
     container_filter: web::Data<SharedContainerFilter>,
-) -> Result<HttpResponse, AlaError> {
+) -> Result<HttpResponse, DlaError> {
     let new_filter: HashSet<String> = body.containers.iter().cloned().collect();
     {
         let mut filter = container_filter.write().await;
@@ -131,7 +131,7 @@ pub async fn set_containers(
 /// GET /api/containers — Get current container filter
 pub async fn get_containers(
     container_filter: web::Data<SharedContainerFilter>,
-) -> Result<HttpResponse, AlaError> {
+) -> Result<HttpResponse, DlaError> {
     let filter = container_filter.read().await;
     let containers: Vec<String> = filter.iter().cloned().collect();
     Ok(HttpResponse::Ok().json(serde_json::json!({
