@@ -127,11 +127,15 @@ var Panel = (function() {
         var ts = ref.timestamp || '';
         var shortTs = ts.substring(11, 19); // HH:MM:SS from ISO
         var levelCls = Utils.levelClass(ref.level || 'UNKNOWN');
-        html += '<div class="summary-ref-link" onclick="Panel.navigateToLog(\'' + Utils.escapeHtml(ts) + '\', \'' + Utils.escapeHtml(ref.source) + '\')">';
+        var escapedMsg = Utils.escapeHtml(ref.message).replace(/'/g, "\\'").replace(/"/g, '&quot;');
+        html += '<div class="summary-ref-link">';
+        html += '<span onclick="Panel.navigateToLog(\'' + Utils.escapeHtml(ts) + '\', \'' + Utils.escapeHtml(ref.source) + '\')" style="cursor:pointer;flex:1;display:flex;align-items:center;gap:4px;">';
         html += '<span class="level-badge ' + levelCls + '" style="font-size:9px;padding:1px 4px;">' + Utils.escapeHtml(ref.level) + '</span> ';
         html += '<span style="color:var(--text-muted);font-size:var(--font-size-xs);">' + shortTs + '</span> ';
         html += '<span style="color:' + Utils.sourceColor(ref.source || '') + ';font-size:var(--font-size-xs);">' + Utils.escapeHtml(ref.source) + '</span> ';
         html += '<span style="font-size:var(--font-size-xs);">' + Utils.escapeHtml(ref.message) + '</span>';
+        html += '</span>';
+        html += '<button class="suppressed-restore-btn" onclick="event.stopPropagation();Insights.suppressByTitle(\'Repeated error: ' + escapedMsg + '\')" title="Suppress this pattern" style="font-size:9px;padding:1px 6px;">&times;</button>';
         html += '</div>';
       }
       html += '</div>';

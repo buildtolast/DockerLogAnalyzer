@@ -33,6 +33,8 @@ var State = (function() {
     logRate: 0,
     // Container filter
     containers: [],
+    // Suppressed insight patterns
+    suppressed: JSON.parse(localStorage.getItem('ala_suppressed') || '[]'),
   };
 
   function on(event, callback) {
@@ -151,6 +153,12 @@ var State = (function() {
     emit('containersChanged', list);
   }
 
+  function setSuppressed(list) {
+    state.suppressed = list;
+    localStorage.setItem('ala_suppressed', JSON.stringify(list));
+    emit('suppressedChanged', list);
+  }
+
   return {
     state: state,
     on: on,
@@ -170,5 +178,6 @@ var State = (function() {
     setLogRate: setLogRate,
     setAiAvailable: setAiAvailable,
     setContainers: setContainers,
+    setSuppressed: setSuppressed,
   };
 })();

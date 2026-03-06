@@ -1,9 +1,11 @@
 /* === Insights Bar === */
 .insights-bar {
   display: flex;
+  flex-direction: column;
   gap: 8px;
   padding: 8px 16px;
-  overflow-x: auto;
+  max-height: 300px;
+  overflow-y: auto;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
@@ -16,14 +18,13 @@
 }
 
 .insight-card {
-  min-width: 240px;
-  max-width: 360px;
+  width: 100%;
   padding: 10px 12px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-light);
   background: var(--bg-body);
-  flex-shrink: 0;
   transition: all var(--transition-fast);
+  box-sizing: border-box;
 }
 
 .insight-card:hover {
@@ -74,6 +75,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  flex: 1;
 }
 
 .insight-desc {
@@ -81,10 +83,6 @@
   color: var(--text-secondary);
   line-height: 1.4;
   margin-bottom: 8px;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 
 .insight-actions {
@@ -118,6 +116,108 @@
   border-color: var(--accent);
   background: var(--accent-muted);
   color: var(--accent);
+}
+
+/* Suppress button */
+.insight-action-suppress {
+  border-color: var(--text-muted);
+  color: var(--text-muted);
+  margin-left: auto;
+}
+
+.insight-action-suppress:hover {
+  border-color: var(--level-error, #e74c3c);
+  background: rgba(231, 76, 60, 0.1);
+  color: var(--level-error, #e74c3c);
+}
+
+/* Suppressed patterns management section */
+.suppressed-section {
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+  margin-top: 2px;
+}
+
+.suppressed-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  cursor: pointer;
+  border: none;
+  background: transparent;
+  font-family: var(--font-sans);
+  width: 100%;
+  text-align: left;
+  transition: color var(--transition-fast);
+}
+
+.suppressed-toggle:hover {
+  color: var(--text-secondary);
+}
+
+.suppressed-toggle-icon {
+  font-size: 10px;
+  transition: transform var(--transition-fast);
+}
+
+.suppressed-toggle-icon.expanded {
+  transform: rotate(90deg);
+}
+
+.suppressed-list {
+  padding: 4px 0;
+}
+
+.suppressed-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  border-radius: var(--radius-sm);
+  transition: background var(--transition-fast);
+}
+
+.suppressed-item:hover {
+  background: var(--bg-body);
+}
+
+.suppressed-item-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+
+.suppressed-item-time {
+  color: var(--text-muted);
+  font-size: 10px;
+  flex-shrink: 0;
+}
+
+.suppressed-restore-btn {
+  padding: 2px 8px;
+  font-size: 10px;
+  font-family: var(--font-sans);
+  border: 1px solid var(--text-muted);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all var(--transition-fast);
+}
+
+.suppressed-restore-btn:hover {
+  border-color: var(--level-info, #3498db);
+  color: var(--level-info, #3498db);
+  background: rgba(52, 152, 219, 0.1);
 }
 
 /* Summary overlay modal */
@@ -157,4 +257,23 @@
   font-weight: 600;
   color: var(--text-primary);
   margin: 0;
+}
+
+.insight-overlay-suppress {
+  padding: 3px 10px;
+  font-size: var(--font-size-xs);
+  font-family: var(--font-sans);
+  border: 1px solid var(--text-muted);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  margin-right: 8px;
+  transition: all var(--transition-fast);
+}
+
+.insight-overlay-suppress:hover {
+  border-color: var(--level-error, #e74c3c);
+  color: var(--level-error, #e74c3c);
+  background: rgba(231, 76, 60, 0.1);
 }

@@ -3,6 +3,7 @@ var Insights = (function() {
   var container = null;
   var refreshTimer = null;
   var lastInsights = [];
+  var suppressedExpanded = false;
 
   function init() {
     container = document.getElementById('insights-bar');
@@ -11,6 +12,11 @@ var Insights = (function() {
     // Fetch insights when we first connect and have analytics
     State.on('analyticsChanged', function() {
       fetch();
+    });
+
+    // Re-render when suppression list changes
+    State.on('suppressedChanged', function() {
+      render(lastInsights);
     });
 
     // Also fetch on initial load after a short delay
@@ -37,10 +43,33 @@ var Insights = (function() {
     xhr.send();
   }
 
+  // Check if an insight is suppressed by matching its title
+  function isSuppressed(insight) {
+    var suppressed = State.state.suppressed;
+    for (var i = 0; i < suppressed.length; i++) {
+      if (suppressed[i].title === insight.title) return true;
+    }
+    return false;
+  }
+
   function render(insights) {
     if (!container) return;
 
-    if (!insights || insights.length === 0) {
+    var suppressed = State.state.suppressed;
+    var activeInsights = [];
+
+    // Separate active vs suppressed insights
+    if (insights && insights.length > 0) {
+      for (var i = 0; i < insights.length; i++) {
+        if (!isSuppressed(insights[i])) {
+          activeInsights.push({ insight: insights[i], originalIndex: i });
+        }
+      }
+    }
+
+    var totalSuppressed = suppressed.length;
+
+    if (activeInsights.length === 0 && totalSuppressed === 0) {
       container.style.display = 'none';
       return;
     }
@@ -48,8 +77,11 @@ var Insights = (function() {
     container.style.display = '';
 
     var html = '';
-    for (var i = 0; i < insights.length; i++) {
-      var ins = insights[i];
+
+    // Render active insight cards (stacked vertically via CSS)
+    for (var j = 0; j < activeInsights.length; j++) {
+      var ins = activeInsights[j].insight;
+      var idx = activeInsights[j].originalIndex;
       var severityCls = 'insight-' + ins.severity;
       var icon = ins.severity === 'critical' ? '&#9888;'
                : ins.severity === 'warning' ? '&#9888;'
@@ -66,19 +98,92 @@ var Insights = (function() {
       // "Explore" button — sets search filters and switches to search view
       var hasAction = ins.source || ins.suggested_query || ins.suggested_level;
       if (hasAction) {
-        html += '<button class="insight-action-btn" onclick="Insights.explore(' + i + ')">Explore</button>';
+        html += '<button class="insight-action-btn" onclick="Insights.explore(' + idx + ')">Explore</button>';
       }
 
       // "Summarize" button — triggers narrative summary for this insight
       if (ins.source) {
-        html += '<button class="insight-action-btn insight-action-summarize" onclick="Insights.summarize(' + i + ')">Summarize</button>';
+        html += '<button class="insight-action-btn insight-action-summarize" onclick="Insights.summarize(' + idx + ')">Summarize</button>';
       }
+
+      // "Suppress" button (right-aligned via margin-left: auto in CSS)
+      html += '<button class="insight-action-btn insight-action-suppress" onclick="Insights.suppress(' + idx + ')" title="Suppress this insight">Suppress</button>';
 
       html += '</div>';
       html += '</div>';
     }
 
+    // Suppressed patterns management section
+    if (totalSuppressed > 0) {
+      html += '<div class="suppressed-section">';
+      html += '<button class="suppressed-toggle" onclick="Insights.toggleSuppressedList()">';
+      html += '<span class="suppressed-toggle-icon' + (suppressedExpanded ? ' expanded' : '') + '">&#9656;</span>';
+      html += 'Suppressed (' + totalSuppressed + ')';
+      html += '</button>';
+
+      if (suppressedExpanded) {
+        html += '<div class="suppressed-list">';
+        for (var k = 0; k < suppressed.length; k++) {
+          var sup = suppressed[k];
+          var timeStr = '';
+          if (sup.suppressed_at) {
+            var dt = new Date(sup.suppressed_at);
+            timeStr = dt.toLocaleDateString() + ' ' + dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          }
+          html += '<div class="suppressed-item">';
+          html += '<span class="suppressed-item-title" title="' + Utils.escapeHtml(sup.title) + '">' + Utils.escapeHtml(sup.title) + '</span>';
+          if (timeStr) {
+            html += '<span class="suppressed-item-time">' + timeStr + '</span>';
+          }
+          html += '<button class="suppressed-restore-btn" onclick="Insights.unsuppress(' + k + ')">Restore</button>';
+          html += '</div>';
+        }
+        html += '</div>';
+      }
+
+      html += '</div>';
+    }
+
     container.innerHTML = html;
+  }
+
+  // Suppress an insight by its index in lastInsights
+  function suppress(index) {
+    if (index < 0 || index >= lastInsights.length) return;
+    var ins = lastInsights[index];
+    suppressByTitle(ins.title);
+  }
+
+  // Suppress by exact title string (used from overlay and external callers)
+  function suppressByTitle(title) {
+    var suppressed = State.state.suppressed.slice(); // copy
+    // Check if already suppressed
+    for (var i = 0; i < suppressed.length; i++) {
+      if (suppressed[i].title === title) return;
+    }
+
+    suppressed.push({
+      title: title,
+      suppressed_at: new Date().toISOString(),
+    });
+
+    State.setSuppressed(suppressed);
+    // render() will be called via the suppressedChanged event
+  }
+
+  // Unsuppress by index in the suppressed list
+  function unsuppress(index) {
+    var suppressed = State.state.suppressed.slice();
+    if (index < 0 || index >= suppressed.length) return;
+
+    suppressed.splice(index, 1);
+    State.setSuppressed(suppressed);
+    // render() will be called via the suppressedChanged event
+  }
+
+  function toggleSuppressedList() {
+    suppressedExpanded = !suppressedExpanded;
+    render(lastInsights);
   }
 
   function explore(index) {
@@ -128,8 +233,6 @@ var Insights = (function() {
 
     // Then, after a brief delay to let the view switch, trigger a summary
     setTimeout(function() {
-      // We need a log entry selected to show the panel with summary button
-      // Instead, directly call the summarize API and show results in a temporary panel
       var now = new Date();
       var oneHourAgo = new Date(now.getTime() - 3600000);
 
@@ -166,10 +269,16 @@ var Insights = (function() {
     overlay.id = 'insight-summary-overlay';
     overlay.className = 'insight-overlay';
 
+    // Escape the title for use in onclick attribute
+    var escapedTitle = Utils.escapeHtml(insight.title).replace(/'/g, "\\'").replace(/"/g, '&quot;');
+
     var html = '<div class="insight-overlay-content">';
     html += '<div class="insight-overlay-header">';
     html += '<h3>' + Utils.escapeHtml(insight.title) + ' — Summary</h3>';
+    html += '<div>';
+    html += '<button class="insight-overlay-suppress" onclick="Insights.suppressByTitle(\'' + escapedTitle + '\');Insights.closeOverlay();" title="Suppress this insight">Suppress</button>';
     html += '<button class="panel-close-btn" onclick="Insights.closeOverlay()">&times;</button>';
+    html += '</div>';
     html += '</div>';
 
     // Render narrative text
@@ -226,6 +335,10 @@ var Insights = (function() {
     fetch: fetch,
     explore: explore,
     summarize: summarize,
+    suppress: suppress,
+    suppressByTitle: suppressByTitle,
+    unsuppress: unsuppress,
+    toggleSuppressedList: toggleSuppressedList,
     showSummaryOverlay: showSummaryOverlay,
     closeOverlay: closeOverlay,
   };
