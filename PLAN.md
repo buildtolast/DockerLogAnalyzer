@@ -1,0 +1,142 @@
+# Development Plan & Roadmap
+
+## Completed Work
+
+### Phase 1.0 — Core Foundation
+- [x] Rust/actix-web HTTP server with embedded single-file HTML frontend
+- [x] MongoDB integration with proper BSON date handling
+- [x] File-based log collection with tail-follow and rotation handling
+- [x] Multi-format log parser (JSON, ISO timestamp, bracketed level, plain text)
+- [x] Full-text search with level/source/time filters and pagination
+- [x] REST API (logs, sources, analytics, health, config)
+- [x] WebSocket real-time log streaming
+- [x] Dark-themed single-page dashboard (Search, Stream, Analytics views)
+- [x] CLI + env var configuration via clap
+- [x] Error handling with HTTP status code mapping
+- [x] 26 unit tests
+
+### Phase 1.1 — Docker Container Auto-Detection
+- [x] bollard crate integration for Docker API access
+- [x] Auto-detection: try Docker on startup, fall back to file-only silently
+- [x] Container reconciliation loop (5s): discover new, clean up stopped
+- [x] Per-container log streaming (follow + tail 100)
+- [x] Batched ingestion (50 entries / 500ms)
+- [x] Docker label filter (`DOCKER_LABEL_FILTER`)
+- [x] Custom Docker host (`DOCKER_HOST`)
+- [x] Runtime container filter API (`POST /api/containers`)
+
+### Phase 1.2 — Analytics & Anomaly Detection
+- [x] Background analytics worker (configurable interval)
+- [x] Per-source level counts and rates
+- [x] Error pattern normalization (UUIDs, IPs, hex, numbers → placeholders)
+- [x] Pattern grouping with occurrence counts
+- [x] Statistical anomaly detection (vs 24h baseline)
+- [x] Analytics broadcast via WebSocket
+- [x] Analytics view in dashboard
+
+### Phase 1.3 — Narrative Summaries
+- [x] Rule-based narrative generator (works without API key)
+- [x] 5-paragraph English prose output (overview, timeline, patterns, sources, conclusion)
+- [x] LogReference structs for navigable links to specific log entries
+- [x] Claude API integration (optional enhancement when API key is set)
+- [x] Summarize endpoint accepts optional `query` parameter
+- [x] Frontend: summarize button in detail panel, clickable log references
+
+### Phase 1.4 — Proactive Insights
+- [x] Insight generation from analytics state (6 detection rules)
+- [x] Insights bar in dashboard (horizontal scrolling cards)
+- [x] Explore action (sets search filters, executes search)
+- [x] Summarize action (generates narrative, displays in overlay modal)
+- [x] Severity-based sorting and color coding
+- [x] Periodic refresh (60s) and event-driven updates
+
+### Phase 1.5 — Data Management
+- [x] Configurable log retention (`LOG_RETENTION_DAYS`)
+- [x] Hourly retention cleanup worker
+- [x] MongoDB TTL index safety net
+- [x] BSON date handling bug fixes (proper DateTime conversions)
+- [x] i32/i64 type mismatch fixes in analytics aggregation
+
+---
+
+## Planned Work
+
+### Phase 2.0 — Dashboard Enhancements
+- [ ] **Sparkline charts**: Inline error rate trends on analytics cards using analytics history data
+- [ ] **Timeline visualization**: Horizontal timeline showing error density across the time window
+- [ ] **Source health grid**: Status-light grid showing all sources with green/yellow/red indicators
+- [ ] **Keyboard shortcuts**: `/` to focus search, `Esc` to close panel, arrow keys for navigation
+- [ ] **Search history**: Recent searches stored in localStorage with quick-access dropdown
+- [ ] **Export**: Download search results as CSV or JSON
+
+### Phase 2.1 — Advanced Filtering
+- [ ] **Regex search**: Allow `regex:pattern` syntax for power users
+- [ ] **Multi-level filter**: Select multiple levels simultaneously (checkboxes instead of dropdown)
+- [ ] **Multi-source filter**: Select multiple sources simultaneously
+- [ ] **Saved filters**: Save and recall named filter combinations
+- [ ] **Negative filters**: Exclude specific patterns (e.g., `-source:healthcheck`)
+
+### Phase 2.2 — Alerting & Notifications
+- [ ] **Alert rules**: Define threshold-based alert conditions (e.g., "error rate > 5/s for source X")
+- [ ] **Webhook notifications**: POST to external URL when alerts trigger
+- [ ] **In-app notifications**: Toast notifications for critical insights
+- [ ] **Alert history**: Log of past alerts with timestamps and resolution status
+- [ ] **Mute/snooze**: Temporarily silence alerts for specific sources
+
+### Phase 2.3 — Correlation & Context
+- [ ] **Log correlation**: Group related logs across services by shared request IDs or trace IDs
+- [ ] **Context window**: Show N lines before/after a selected log entry from the same source
+- [ ] **Dependency mapping**: Infer service dependencies from cross-source error timing
+- [ ] **Session replay**: Reconstruct a request's journey across services
+
+### Phase 2.4 — Performance & Scale
+- [ ] **Pagination optimization**: Cursor-based pagination for large result sets (replace skip/limit)
+- [ ] **Compression**: gzip WebSocket messages for bandwidth reduction
+- [ ] **Index tuning**: Compound indexes for common query patterns (source + level + timestamp)
+- [ ] **Archival**: Move old analytics snapshots to a separate collection or cold storage
+- [ ] **Connection pooling**: Configurable MongoDB connection pool size
+- [ ] **Metrics endpoint**: Prometheus-compatible `/metrics` for monitoring the monitor
+
+### Phase 2.5 — Multi-User & Deployment
+- [ ] **Authentication**: Basic auth or API key for dashboard access
+- [ ] **Read-only mode**: Disable container filter changes and other mutations
+- [ ] **Multi-instance**: Stateless API servers sharing the same MongoDB
+- [ ] **Kubernetes support**: Kubernetes API client for pod log collection (alternative to Docker)
+- [ ] **Helm chart**: Kubernetes deployment template
+- [ ] **ARM builds**: Cross-compilation for ARM64 (Raspberry Pi, AWS Graviton)
+
+### Phase 3.0 — Advanced Analysis
+- [ ] **Log classification**: Auto-categorize log entries (deployment, crash, performance, security)
+- [ ] **Trend analysis**: Detect gradual increases in error rates over days/weeks
+- [ ] **Root cause suggestion**: Use pattern analysis to suggest probable root causes
+- [ ] **Diff view**: Compare log patterns between two time windows (e.g., before/after deploy)
+- [ ] **Custom dashboards**: User-defined cards and layouts saved per-user
+
+---
+
+## Technical Debt
+
+- [ ] Replace XHR with fetch API in frontend JavaScript
+- [ ] Add integration tests for Docker collector (requires Docker-in-Docker or mock)
+- [ ] Add API endpoint tests with actix-web test harness
+- [ ] Frontend: extract inline styles to CSS classes in insights.js and panel.js
+- [ ] Add structured logging (JSON log output) to the server itself
+- [ ] Consider OpenTelemetry integration for self-monitoring
+- [ ] Add graceful shutdown handling (drain WebSocket connections, flush pending batches)
+- [ ] Document MongoDB replica set support and connection string options
+
+## Contributing
+
+1. Fork the repository
+2. Create a feature branch: `git checkout -b feature/my-feature`
+3. Run tests: `cargo test --lib`
+4. Build and verify: `cargo build && cargo run`
+5. Submit a pull request
+
+## Design Principles
+
+- **Zero external dependencies beyond MongoDB**: No Redis, no Kafka, no Elasticsearch. One database.
+- **Works out of the box**: Auto-detection, sensible defaults, no mandatory configuration.
+- **Single binary deployment**: Frontend embedded at compile time. Copy one file, run it.
+- **Graceful degradation**: Docker unavailable? File-only mode. No API key? Local summaries. No logs? Empty state, not errors.
+- **Real-time first**: WebSocket-driven updates. No polling from the frontend except for insights (60s interval).
