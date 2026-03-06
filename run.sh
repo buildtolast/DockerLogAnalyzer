@@ -31,6 +31,10 @@ export LOG_RETENTION_DAYS="${LOG_RETENTION_DAYS:-30}"
 export SERVER_HOST="${SERVER_HOST:-127.0.0.1}"
 export SERVER_PORT="${SERVER_PORT:-8080}"
 
+# ── Docker Collection (auto-detected — streams from running containers) ───
+# export DOCKER_LABEL_FILTER="app=myservice"
+# export DOCKER_HOST="unix:///var/run/docker.sock"
+
 # ── AI Summarization (optional) ───────────────────────────────────────────
 # export ANTHROPIC_API_KEY="sk-ant-..."
 
@@ -59,6 +63,8 @@ print_help() {
     echo "  POLL_INTERVAL_SECS      Analytics recompute interval (sec)     (default: 10)"
     echo "  LOG_RETENTION_DAYS      Auto-delete logs older than N days     (default: 30)"
     echo "  CONTAINERS              Container filter (comma-separated)     (default: all)"
+    echo "  DOCKER_LABEL_FILTER     Docker label filter (e.g., app=myservice)(default: none)"
+    echo "  DOCKER_HOST             Docker daemon URI override              (default: auto)"
     echo "  SERVER_HOST             Server bind host                       (default: 127.0.0.1)"
     echo "  SERVER_PORT             Server bind port                       (default: 8080)"
     echo "  ANTHROPIC_API_KEY       Claude API key (enables AI summaries)  (default: none)"
@@ -83,6 +89,7 @@ print_config() {
     echo "│  Poll Interval:  ${POLL_INTERVAL_SECS}s"
     echo "│  Retention:      ${LOG_RETENTION_DAYS} days"
     echo "│  Containers:     ${CONTAINERS:-all}"
+    echo "│  Docker:         auto-detect (label: ${DOCKER_LABEL_FILTER:-none})"
     echo "│  AI Summaries:   $([ -n "${ANTHROPIC_API_KEY:-}" ] && echo "enabled" || echo "disabled")"
     echo "│  Log Level:      ${RUST_LOG}"
     echo "└───────────────────────────────────────────────────────────┘"
@@ -108,6 +115,12 @@ build_args() {
     fi
     if [[ -n "${ANTHROPIC_API_KEY:-}" ]]; then
         ARGS+=("--anthropic-api-key" "${ANTHROPIC_API_KEY}")
+    fi
+    if [[ -n "${DOCKER_LABEL_FILTER:-}" ]]; then
+        ARGS+=("--docker-label-filter" "${DOCKER_LABEL_FILTER}")
+    fi
+    if [[ -n "${DOCKER_HOST:-}" ]]; then
+        ARGS+=("--docker-host" "${DOCKER_HOST}")
     fi
 }
 

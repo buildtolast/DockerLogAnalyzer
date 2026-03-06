@@ -26,6 +26,9 @@ pub enum AlaError {
     #[error("Anthropic API error: {0}")]
     Anthropic(String),
 
+    #[error("Docker error: {0}")]
+    Docker(String),
+
     #[error("Not found: {0}")]
     NotFound(String),
 

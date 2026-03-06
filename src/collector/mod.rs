@@ -1,4 +1,5 @@
 pub mod parser;
+pub mod docker;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -37,11 +38,73 @@ fn source_from_path(path: &Path) -> String {
 }
 
 /// Check if a source passes the container filter
-fn passes_filter(source: &str, filter: &HashSet<String>) -> bool {
+pub fn passes_filter(source: &str, filter: &HashSet<String>) -> bool {
     if filter.is_empty() {
         return true; // No filter = allow all
     }
     filter.contains(source)
+}
+
+/// Shared ingestion: insert entries to MongoDB, update dashboard state, broadcast via WebSocket
+pub async fn ingest_entries(
+    entries: Vec<LogEntry>,
+    db: &Database,
+    ws_clients: &WsClients,
+    state: &Arc<RwLock<DashboardState>>,
+) {
+    if entries.is_empty() {
+        return;
+    }
+
+    let entry_count = entries.len();
+
+    // Insert into MongoDB
+    match queries::insert_log_entries(db, &entries).await {
+        Ok(inserted) => {
+            debug!("Inserted {} log entries", inserted);
+        }
+        Err(e) => {
+            error!("MongoDB insert error: {}", e);
+            return;
+        }
+    }
+
+    // Update dashboard state
+    {
+        let mut dashboard = state.write().await;
+        dashboard.total_logs += entry_count as u64;
+        dashboard.last_updated = Some(Utc::now());
+
+        for entry in &entries {
+            let source_info = dashboard.sources.entry(entry.source.clone()).or_insert_with(|| {
+                crate::models::SourceInfo {
+                    name: entry.source.clone(),
+                    file_path: entry.file_path.clone(),
+                    log_count: 0,
+                    last_seen: None,
+                    error_count: 0,
+                    warn_count: 0,
+                }
+            });
+            source_info.log_count += 1;
+            source_info.last_seen = Some(entry.timestamp);
+            if entry.level == crate::models::LogLevel::Error {
+                source_info.error_count += 1;
+            }
+            if entry.level == crate::models::LogLevel::Warn {
+                source_info.warn_count += 1;
+            }
+        }
+    }
+
+    // Broadcast new logs via WebSocket
+    let msg = WsMessage::NewLogs {
+        entries,
+        timestamp: Utc::now(),
+    };
+    if let Ok(json) = serde_json::to_string(&msg) {
+        websocket::broadcast(ws_clients, &json).await;
+    }
 }
 
 /// Main collector loop: watch log directory, tail files, ingest to MongoDB
@@ -140,59 +203,8 @@ pub async fn run_collector(
             }
         }
 
-        if all_new_entries.is_empty() {
-            continue;
-        }
-
-        let entry_count = all_new_entries.len();
-
-        // Insert into MongoDB
-        match queries::insert_log_entries(&db, &all_new_entries).await {
-            Ok(inserted) => {
-                debug!("Inserted {} log entries", inserted);
-            }
-            Err(e) => {
-                error!("MongoDB insert error: {}", e);
-                continue;
-            }
-        }
-
-        // Update dashboard state
-        {
-            let mut dashboard = state.write().await;
-            dashboard.total_logs += entry_count as u64;
-            dashboard.last_updated = Some(Utc::now());
-
-            // Update source info
-            for entry in &all_new_entries {
-                let source_info = dashboard.sources.entry(entry.source.clone()).or_insert_with(|| {
-                    crate::models::SourceInfo {
-                        name: entry.source.clone(),
-                        file_path: entry.file_path.clone(),
-                        log_count: 0,
-                        last_seen: None,
-                        error_count: 0,
-                        warn_count: 0,
-                    }
-                });
-                source_info.log_count += 1;
-                source_info.last_seen = Some(entry.timestamp);
-                if entry.level == crate::models::LogLevel::Error {
-                    source_info.error_count += 1;
-                }
-                if entry.level == crate::models::LogLevel::Warn {
-                    source_info.warn_count += 1;
-                }
-            }
-        }
-
-        // Broadcast new logs via WebSocket
-        let msg = WsMessage::NewLogs {
-            entries: all_new_entries,
-            timestamp: Utc::now(),
-        };
-        if let Ok(json) = serde_json::to_string(&msg) {
-            websocket::broadcast(&ws_clients, &json).await;
+        if !all_new_entries.is_empty() {
+            ingest_entries(all_new_entries, &db, &ws_clients, &state).await;
         }
     }
 }

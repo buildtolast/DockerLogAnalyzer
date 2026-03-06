@@ -21,6 +21,7 @@ services:
       - "8080:8080"
     volumes:
       - ./logs:/app/logs
+      - /var/run/docker.sock:/var/run/docker.sock
     environment:
       - MONGODB_URI=mongodb://mongodb:27017
       - MONGODB_DATABASE=app_log_analysis
@@ -31,6 +32,7 @@ services:
       - LOG_RETENTION_DAYS=30
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - CONTAINERS=${CONTAINERS:-}
+      - DOCKER_LABEL_FILTER=${DOCKER_LABEL_FILTER:-}
       - RUST_LOG=info
     depends_on:
       mongodb:

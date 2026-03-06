@@ -45,6 +45,14 @@ pub struct AppConfig {
     /// Container names to include (comma-separated). If empty, all log files are included.
     #[arg(long, env = "CONTAINERS", value_delimiter = ',')]
     pub containers: Vec<String>,
+
+    /// Docker label filter for container auto-discovery (e.g., "app=myservice")
+    #[arg(long, env = "DOCKER_LABEL_FILTER")]
+    pub docker_label_filter: Option<String>,
+
+    /// Docker daemon URI override (default: auto-detect local socket)
+    #[arg(long, env = "DOCKER_HOST")]
+    pub docker_host: Option<String>,
 }
 
 impl AppConfig {
@@ -80,6 +88,7 @@ impl AppConfig {
             server_host: self.server_host.clone(),
             server_port: self.server_port,
             containers: self.containers.clone(),
+            docker_label_filter: self.docker_label_filter.clone(),
         }
     }
 
@@ -99,4 +108,5 @@ pub struct SafeConfig {
     pub server_host: String,
     pub server_port: u16,
     pub containers: Vec<String>,
+    pub docker_label_filter: Option<String>,
 }

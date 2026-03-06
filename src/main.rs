@@ -65,6 +65,24 @@ async fn main() -> std::io::Result<()> {
         ).await;
     });
 
+    // 1b. Docker container log collector (auto-detects Docker availability)
+    let docker_db = database.clone();
+    let docker_ws = ws_clients.clone();
+    let docker_state = state.clone();
+    let docker_filter = container_filter.clone();
+    let docker_label = config.docker_label_filter.clone();
+    let docker_host = config.docker_host.clone();
+    tokio::spawn(async move {
+        collector::docker::run_docker_collector(
+            docker_db,
+            docker_ws,
+            docker_state,
+            docker_filter,
+            docker_label,
+            docker_host,
+        ).await;
+    });
+
     // 2. Analytics worker
     let analyzer_db = database.clone();
     let analyzer_ws = ws_clients.clone();

@@ -26,3 +26,4 @@ uuid = { version = "1", features = ["v4"] }
 reqwest = { version = "0.12", features = ["json", "rustls-tls"], default-features = false }
 notify = "7"
 bytesize = "1"
+bollard = "0.18"
