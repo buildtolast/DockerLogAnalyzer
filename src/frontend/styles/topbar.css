@@ -142,29 +142,3 @@
   flex-shrink: 0;
 }
 
-.statusbar-label {
-  color: var(--text-muted);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-right: 4px;
-}
-
-.statusbar-source {
-  font-family: var(--font-mono);
-  font-weight: 600;
-}
-
-.statusbar-count {
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  margin-left: 2px;
-}
-
-.statusbar-count::before { content: '('; }
-.statusbar-count::after { content: ')'; }
-
-.statusbar-sep {
-  color: var(--border);
-  margin: 0 2px;
-}

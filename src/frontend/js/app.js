@@ -71,7 +71,6 @@ var App = (function() {
     // Sources changed → update source filter dropdown + sources bar
     State.on('sourcesChanged', function(sources) {
       updateSourceFilter(sources);
-      updateStatusBar();
       renderSourcesBar(sources);
     });
 
@@ -173,30 +172,6 @@ var App = (function() {
         select.appendChild(opt);
       }
     }
-  }
-
-  function updateStatusBar() {
-    var el = document.getElementById('sources-summary');
-    if (!el) return;
-
-    var sources = State.state.sources;
-    if (!sources || sources.length === 0) {
-      el.innerHTML = '<span class="statusbar-label">Sources:</span> <span style="color:var(--text-muted);">None discovered</span>';
-      return;
-    }
-
-    var html = '<span class="statusbar-label">Sources:</span> ';
-    for (var i = 0; i < sources.length; i++) {
-      var s = typeof sources[i] === 'string' ? sources[i] : sources[i].name;
-      var count = typeof sources[i] === 'object' ? sources[i].log_count : '';
-      var color = Utils.sourceColor(s);
-      if (i > 0) html += ' <span class="statusbar-sep">&middot;</span> ';
-      html += '<span class="statusbar-source" style="color:' + color + ';">' + Utils.escapeHtml(s) + '</span>';
-      if (count) {
-        html += '<span class="statusbar-count">' + Utils.formatNumber(count) + '</span>';
-      }
-    }
-    el.innerHTML = html;
   }
 
   // === Sources Bar (interactive source chips) ===
