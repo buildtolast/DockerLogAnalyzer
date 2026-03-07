@@ -24,20 +24,39 @@ pub async fn summarize_window(
     to: DateTime<Utc>,
     sources: Option<&[String]>,
     query: Option<&str>,
+    suppressed_patterns: &[String],
 ) -> Result<LogSummary, DlaError> {
     // Fetch logs for the window (chronological order)
     let entries = queries::get_logs_for_window(db, from, to, sources, query, 200).await?;
+
+    // Filter out entries matching suppressed patterns
+    let entries = if suppressed_patterns.is_empty() {
+        entries
+    } else {
+        use crate::analyzer::patterns::normalize_message;
+        let suppressed_set: std::collections::HashSet<&str> =
+            suppressed_patterns.iter().map(|s| s.as_str()).collect();
+        entries
+            .into_iter()
+            .filter(|entry| {
+                let first_line = entry.message.split('\n').next().unwrap_or("");
+                let normalized = normalize_message(first_line);
+                !suppressed_set.contains(normalized.as_str())
+            })
+            .collect()
+    };
 
     if entries.is_empty() {
         return Err(DlaError::NotFound("No logs found in the specified time window".into()));
     }
 
     info!(
-        "Summarizing {} log entries from {} to {}{}",
+        "Summarizing {} log entries from {} to {}{}{}",
         entries.len(),
         from,
         to,
-        query.map(|q| format!(" (search: \"{}\")", q)).unwrap_or_default()
+        query.map(|q| format!(" (search: \"{}\")", q)).unwrap_or_default(),
+        if suppressed_patterns.is_empty() { String::new() } else { format!(" ({} patterns suppressed)", suppressed_patterns.len()) }
     );
 
     // Choose summarization strategy: Claude API if key exists, otherwise local narrative

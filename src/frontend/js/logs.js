@@ -211,17 +211,23 @@ var Logs = (function() {
     var summaryEl = document.getElementById('search-summary');
     if (!summaryEl) return;
 
-    // Build a cache key from current search params so we don't re-fetch
+    // Build a cache key from current search params + suppression count
     var sq = State.state.searchQuery || '';
     var timeRange = State.state.searchTimeRange || '1h';
-    var cacheKey = sq + '|' + timeRange;
+    var suppressed = State.state.suppressed || [];
+    // Include suppression fingerprint so summary re-fetches when patterns change
+    var supFingerprint = suppressed.length;
+    for (var si = 0; si < suppressed.length; si++) {
+      supFingerprint += (suppressed[si].key || '').length;
+    }
+    var cacheKey = sq + '|' + timeRange + '|S' + supFingerprint;
     if (cacheKey === lastSummaryKey) return; // already showing this summary
     lastSummaryKey = cacheKey;
 
     // Abort previous
     if (summaryRequest) { summaryRequest.abort(); summaryRequest = null; }
 
-    // Compute time window
+    // Compute time window — use the search tab's selected range
     var now = new Date();
     var from = Utils.timeRangeToDate(timeRange) || new Date(now.getTime() - 3600000);
 
@@ -230,6 +236,17 @@ var Logs = (function() {
       to: now.toISOString(),
     };
     if (sq) payload.query = sq;
+
+    // Send suppressed patterns so the backend excludes them
+    var suppressedPatterns = [];
+    for (var i = 0; i < suppressed.length; i++) {
+      if (suppressed[i].pattern) {
+        suppressedPatterns.push(suppressed[i].pattern);
+      }
+    }
+    if (suppressedPatterns.length > 0) {
+      payload.suppressed_patterns = suppressedPatterns;
+    }
 
     summaryEl.style.display = 'block';
     summaryEl.innerHTML = '<span class="search-summary-loading">Generating summary\u2026</span>';

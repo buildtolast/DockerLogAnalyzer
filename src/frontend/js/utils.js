@@ -100,10 +100,11 @@ var Utils = (function() {
   function timeRangeToDate(range) {
     if (!range) return null;
     var now = new Date();
-    var match = range.match(/^(\d+)(h|d)$/);
+    var match = range.match(/^(\d+)(m|h|d)$/);
     if (!match) return null;
     var n = parseInt(match[1]);
     var unit = match[2];
+    if (unit === 'm') return new Date(now.getTime() - n * 60000);
     if (unit === 'h') return new Date(now.getTime() - n * 3600000);
     if (unit === 'd') return new Date(now.getTime() - n * 86400000);
     return null;

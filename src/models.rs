@@ -212,6 +212,9 @@ pub struct SummarizeRequest {
     pub sources: Option<Vec<String>>,
     /// Optional search keyword — when set, summary focuses on matching logs
     pub query: Option<String>,
+    /// Normalized patterns to exclude from the summary (user-suppressed errors)
+    #[serde(default)]
+    pub suppressed_patterns: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]

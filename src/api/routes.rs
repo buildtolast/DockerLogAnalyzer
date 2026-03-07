@@ -64,7 +64,9 @@ pub async fn summarize(
 
     let sources_ref = body.sources.as_deref();
     let query_ref = body.query.as_deref();
-    let summary = crate::summarizer::summarize_window(&db, api_key, from, to, sources_ref, query_ref).await?;
+    let summary = crate::summarizer::summarize_window(
+        &db, api_key, from, to, sources_ref, query_ref, &body.suppressed_patterns,
+    ).await?;
 
     Ok(HttpResponse::Ok().json(summary))
 }
