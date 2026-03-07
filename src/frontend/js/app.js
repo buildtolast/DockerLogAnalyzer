@@ -145,6 +145,8 @@ var App = (function() {
       Search.execute();
     } else if (view === 'analytics') {
       fetchAnalytics();
+    } else if (view === 'queries') {
+      Queries.fetchAndRender();
     }
   }
 

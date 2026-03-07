@@ -22,6 +22,7 @@
         <button class="view-btn active" data-view="search">Search</button>
         <button class="view-btn" data-view="stream">Stream</button>
         <button class="view-btn" data-view="analytics">Analytics</button>
+        <button class="view-btn" data-view="queries">Queries</button>
       </div>
     </div>
     <div class="topbar-right">
@@ -157,6 +158,23 @@
       <div id="analytics-sources" class="analytics-sources">
         <h3>Per-Source Breakdown</h3>
         <div id="source-breakdown"></div>
+      </div>
+    </div>
+
+    <!-- Queries View -->
+    <div id="view-queries" class="view">
+      <div id="query-cards" class="analytics-cards"></div>
+      <div class="analytics-patterns">
+        <h3>Slow Queries</h3>
+        <div id="slow-query-list"></div>
+      </div>
+      <div class="analytics-sources">
+        <h3>Per-Collection Breakdown</h3>
+        <div id="collection-breakdown"></div>
+      </div>
+      <div class="analytics-sources">
+        <h3>Operation Types</h3>
+        <div id="operation-breakdown"></div>
       </div>
     </div>
 

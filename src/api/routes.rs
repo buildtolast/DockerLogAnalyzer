@@ -155,3 +155,79 @@ pub struct AnalyticsHistoryQuery {
     pub source: Option<String>,
     pub hours: Option<u64>,
 }
+
+// ─── MongoDB Query Detection Endpoints ──────────────────────
+
+/// GET /api/queries — List detected MongoDB queries
+pub async fn get_queries(
+    db: web::Data<mongodb::Database>,
+    query: web::Query<DetectedQueryFilter>,
+) -> Result<HttpResponse, DlaError> {
+    let hours = query.hours.unwrap_or(24);
+    let page = query.page.unwrap_or(1).max(1);
+    let limit = query.limit.unwrap_or(50).min(200);
+    let (results, total) = queries::get_detected_queries(
+        &db,
+        query.source.as_deref(),
+        query.operation.as_deref(),
+        query.min_duration_ms,
+        hours,
+        page,
+        limit,
+    ).await?;
+    Ok(HttpResponse::Ok().json(serde_json::json!({
+        "queries": results,
+        "total": total,
+        "page": page,
+        "limit": limit,
+    })))
+}
+
+/// GET /api/query-analytics — Aggregated query statistics
+pub async fn get_query_analytics(
+    db: web::Data<mongodb::Database>,
+    query: web::Query<QueryAnalyticsFilter>,
+) -> Result<HttpResponse, DlaError> {
+    let hours = query.hours.unwrap_or(1);
+    let analytics = queries::get_query_analytics(&db, hours).await?;
+    Ok(HttpResponse::Ok().json(analytics))
+}
+
+/// GET /api/patterns/breakdown — Pattern sub-grouping breakdown
+pub async fn get_pattern_breakdown(
+    db: web::Data<mongodb::Database>,
+    query: web::Query<PatternBreakdownQuery>,
+) -> Result<HttpResponse, DlaError> {
+    let hours = query.hours.unwrap_or(1);
+    let breakdown = queries::get_pattern_breakdown(
+        &db,
+        &query.pattern,
+        query.level.as_deref(),
+        query.source.as_deref(),
+        hours,
+    ).await?;
+    Ok(HttpResponse::Ok().json(breakdown))
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct DetectedQueryFilter {
+    pub source: Option<String>,
+    pub operation: Option<String>,
+    pub min_duration_ms: Option<f64>,
+    pub hours: Option<u64>,
+    pub page: Option<u64>,
+    pub limit: Option<u64>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct QueryAnalyticsFilter {
+    pub hours: Option<u64>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct PatternBreakdownQuery {
+    pub pattern: String,
+    pub level: Option<String>,
+    pub source: Option<String>,
+    pub hours: Option<u64>,
+}

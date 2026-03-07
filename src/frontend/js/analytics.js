@@ -1,6 +1,7 @@
 // === Analytics Dashboard Rendering ===
 var Analytics = (function() {
   var cachedPatterns = []; // module-scoped for click handler access
+  var overlayPattern = null; // module-scoped for overlay action access
 
   function renderCards(snapshots) {
     var container = document.getElementById('analytics-cards');
@@ -13,6 +14,10 @@ var Analytics = (function() {
     var totals = { error: 0, warn: 0, info: 0, debug: 0, total: 0, errorRate: 0, logRate: 0 };
     var anomalyDetected = false;
 
+    // Track suppressed counts by scanning patterns across all snapshots
+    var suppressedErrors = 0;
+    var suppressedWarns = 0;
+
     for (var i = 0; i < snapshots.length; i++) {
       var s = snapshots[i];
       totals.error += s.error_count || 0;
@@ -23,31 +28,56 @@ var Analytics = (function() {
       totals.errorRate += s.error_rate || 0;
       totals.logRate += s.log_rate || 0;
       if (s.anomaly_detected) anomalyDetected = true;
+
+      // Sum up suppressed pattern counts per level
+      if (s.top_patterns) {
+        for (var pi = 0; pi < s.top_patterns.length; pi++) {
+          var pat = s.top_patterns[pi];
+          var patText = pat.pattern || pat.example || '';
+          if (isPatternSuppressed(patText)) {
+            var lvl = (pat.level || '').toUpperCase();
+            if (lvl === 'ERROR') {
+              suppressedErrors += pat.count || 0;
+            } else if (lvl === 'WARN' || lvl === 'WARNING') {
+              suppressedWarns += pat.count || 0;
+            }
+          }
+        }
+      }
     }
+
+    // Compute displayed values (subtract suppressed)
+    var displayErrors = Math.max(0, totals.error - suppressedErrors);
+    var displayWarns = Math.max(0, totals.warn - suppressedWarns);
+    var suppressedTotal = suppressedErrors + suppressedWarns;
+    var displayTotal = Math.max(0, totals.total - suppressedTotal);
 
     var html = '';
 
     // Error card
-    html += cardHtml('Errors', totals.error, 'error',
+    html += cardHtml('Errors', displayErrors, 'error',
       totals.errorRate > 0 ? Utils.formatRate(totals.errorRate) : '0/s',
       anomalyDetected ? 'spike' : 'normal',
-      anomalyDetected ? '⚠ Anomaly detected' : '');
+      anomalyDetected ? '⚠ Anomaly detected' : '',
+      suppressedErrors > 0 ? Utils.formatNumber(suppressedErrors) + ' suppressed' : '');
 
     // Warnings card
-    html += cardHtml('Warnings', totals.warn, 'warn',
-      '', 'normal', '');
+    html += cardHtml('Warnings', displayWarns, 'warn',
+      '', 'normal', '',
+      suppressedWarns > 0 ? Utils.formatNumber(suppressedWarns) + ' suppressed' : '');
 
     // Total card
-    html += cardHtml('Total Logs', totals.total, '',
-      Utils.formatRate(totals.logRate), 'normal', '');
+    html += cardHtml('Total Logs', displayTotal, '',
+      Utils.formatRate(totals.logRate), 'normal', '',
+      suppressedTotal > 0 ? Utils.formatNumber(suppressedTotal) + ' suppressed' : '');
 
     // Info card
-    html += cardHtml('Info', totals.info, 'info', '', 'normal', '');
+    html += cardHtml('Info', totals.info, 'info', '', 'normal', '', '');
 
     container.innerHTML = html;
   }
 
-  function cardHtml(label, value, levelClass, trend, trendClass, badge) {
+  function cardHtml(label, value, levelClass, trend, trendClass, badge, suppressedNote) {
     var valueClass = levelClass ? ' ' + levelClass : '';
     var html = '<div class="analytics-card">';
     html += '<span class="card-label">' + Utils.escapeHtml(label) + '</span>';
@@ -57,6 +87,9 @@ var Analytics = (function() {
     }
     if (badge) {
       html += '<span class="anomaly-badge">' + Utils.escapeHtml(badge) + '</span>';
+    }
+    if (suppressedNote) {
+      html += '<span class="card-suppressed-note" title="These counts are excluded because matching patterns have been suppressed">' + Utils.escapeHtml(suppressedNote) + '</span>';
     }
     html += '</div>';
     return html;
@@ -103,13 +136,17 @@ var Analytics = (function() {
       return;
     }
 
-    // Merge patterns from all sources
+    // Merge patterns from all sources, attaching source name
     var allPatterns = [];
     for (var i = 0; i < snapshots.length; i++) {
       var patterns = snapshots[i].top_patterns;
+      var sourceName = snapshots[i].source || '';
       if (patterns) {
         for (var j = 0; j < patterns.length; j++) {
-          allPatterns.push(patterns[j]);
+          var patCopy = {};
+          for (var key in patterns[j]) { patCopy[key] = patterns[j][key]; }
+          patCopy._source = sourceName;
+          allPatterns.push(patCopy);
         }
       }
     }
@@ -136,6 +173,9 @@ var Analytics = (function() {
       html += '<div class="pattern-item" onclick="Analytics.selectPattern(' + k + ')">';
       html += '<span class="pattern-rank">' + (k + 1) + '.</span>';
       html += '<span class="pattern-level ' + lc + '"></span>';
+      if (p._source) {
+        html += '<span class="pattern-source" style="color:' + Utils.sourceColor(p._source) + '">' + Utils.escapeHtml(p._source) + '</span>';
+      }
       html += '<span class="pattern-text">' + Utils.escapeHtml(p.pattern || p.example) + '</span>';
       html += '<span class="pattern-count">&times; ' + Utils.formatNumber(p.count) + '</span>';
       html += '</div>';
@@ -151,46 +191,69 @@ var Analytics = (function() {
       return;
     }
 
-    // Sort by error count descending
-    snapshots.sort(function(a, b) { return (b.error_count || 0) - (a.error_count || 0); });
-
-    var maxErrors = 0;
+    // Pre-compute effective error counts (subtract suppressed) for sorting
+    var sourceData = [];
     for (var i = 0; i < snapshots.length; i++) {
-      if ((snapshots[i].error_count || 0) > maxErrors) {
-        maxErrors = snapshots[i].error_count;
-      }
-    }
-
-    var html = '';
-    var hasAnyErrors = false;
-    for (var j = 0; j < snapshots.length; j++) {
-      var s = snapshots[j];
-      if ((s.error_count || 0) === 0) continue; // skip sources with no errors
-      hasAnyErrors = true;
-      var pct = maxErrors > 0 ? ((s.error_count || 0) / maxErrors * 100) : 0;
-      var escapedSource = Utils.escapeHtml(s.source).replace(/'/g, "\\'");
-
-      // Check if any of this source's patterns are suppressed
-      var hasSuppressed = false;
+      var s = snapshots[i];
       var suppressedCount = 0;
       if (s.top_patterns) {
         for (var pi = 0; pi < s.top_patterns.length; pi++) {
           var patText = s.top_patterns[pi].pattern || s.top_patterns[pi].example || '';
           if (isPatternSuppressed(patText)) {
-            hasSuppressed = true;
             suppressedCount += s.top_patterns[pi].count || 0;
           }
         }
       }
+      var effectiveErrors = Math.max(0, (s.error_count || 0) - suppressedCount);
+      sourceData.push({
+        snapshot: s,
+        suppressedCount: suppressedCount,
+        effectiveErrors: effectiveErrors,
+      });
+    }
 
-      var itemClass = 'source-bar-item' + (hasSuppressed ? ' has-suppressed' : '');
+    // Sort by effective (non-suppressed) error count descending
+    sourceData.sort(function(a, b) { return b.effectiveErrors - a.effectiveErrors; });
+
+    var maxErrors = 0;
+    for (var mi = 0; mi < sourceData.length; mi++) {
+      if (sourceData[mi].effectiveErrors > maxErrors) {
+        maxErrors = sourceData[mi].effectiveErrors;
+      }
+    }
+
+    var html = '';
+    var hasAnyErrors = false;
+    for (var j = 0; j < sourceData.length; j++) {
+      var sd = sourceData[j];
+      var s = sd.snapshot;
+      if (sd.effectiveErrors === 0 && sd.suppressedCount === 0) continue; // skip sources with no errors at all
+      if (sd.effectiveErrors === 0 && sd.suppressedCount > 0) {
+        // All errors are suppressed — show a muted row
+        hasAnyErrors = true;
+        var escapedSourceSup = Utils.escapeHtml(s.source).replace(/'/g, "\\'");
+        html += '<div class="source-bar-item has-suppressed all-suppressed" onclick="Analytics.showSourceErrors(\'' + escapedSourceSup + '\')" title="All ' + sd.suppressedCount + ' errors from suppressed patterns">';
+        html += '<span class="source-bar-name" style="color:' + Utils.sourceColor(s.source) + '">' + Utils.escapeHtml(s.source) + '</span>';
+        html += '<div class="source-bar-track"><div class="source-bar-fill error" style="width:0%"></div></div>';
+        html += '<span class="source-bar-count" style="opacity:0.5">0 err</span>';
+        html += '<span class="source-suppressed-badge" title="' + sd.suppressedCount + ' errors from suppressed patterns">';
+        html += Utils.formatNumber(sd.suppressedCount) + ' suppressed';
+        html += '</span>';
+        html += '</div>';
+        continue;
+      }
+      hasAnyErrors = true;
+      var pct = maxErrors > 0 ? (sd.effectiveErrors / maxErrors * 100) : 0;
+      var escapedSource = Utils.escapeHtml(s.source).replace(/'/g, "\\'");
+
+      var itemClass = 'source-bar-item' + (sd.suppressedCount > 0 ? ' has-suppressed' : '');
       html += '<div class="' + itemClass + '" onclick="Analytics.showSourceErrors(\'' + escapedSource + '\')" title="Click to view errors for ' + Utils.escapeHtml(s.source) + '">';
       html += '<span class="source-bar-name" style="color:' + Utils.sourceColor(s.source) + '">' + Utils.escapeHtml(s.source) + '</span>';
       html += '<div class="source-bar-track"><div class="source-bar-fill error" style="width:' + pct + '%"></div></div>';
-      html += '<span class="source-bar-count">' + Utils.formatNumber(s.error_count) + ' err</span>';
-      if (hasSuppressed) {
-        html += '<span class="source-suppressed-badge" title="' + suppressedCount + ' errors from suppressed patterns">';
-        html += suppressedCount > 0 ? Utils.formatNumber(suppressedCount) + ' suppressed' : 'suppressed';
+      html += '<span class="source-bar-count">' + Utils.formatNumber(sd.effectiveErrors) + ' err</span>';
+      if (sd.suppressedCount > 0) {
+        html += '<span class="source-suppressed-badge" title="' + sd.suppressedCount + ' errors from suppressed patterns">';
+        html += Utils.formatNumber(sd.suppressedCount) + ' suppressed';
         html += '</span>';
       }
       html += '</div>';
@@ -208,10 +271,37 @@ var Analytics = (function() {
     if (index < 0 || index >= cachedPatterns.length) return;
     var p = cachedPatterns[index];
 
-    // Extract a meaningful search keyword from the pattern
-    var searchText = p.example || p.pattern || '';
+    // Fetch pattern breakdown from the API
+    var params = '?pattern=' + encodeURIComponent(p.pattern || p.example || '');
+    if (p.level) params += '&level=' + encodeURIComponent(p.level);
+    if (p._source) params += '&source=' + encodeURIComponent(p._source);
+    params += '&hours=1';
 
-    // Set search filters
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', '/api/patterns/breakdown' + params, true);
+    xhr.onload = function() {
+      if (this.status === 200) {
+        try {
+          var data = JSON.parse(this.responseText);
+          showPatternBreakdown(p, data);
+        } catch (e) {
+          console.error('Pattern breakdown parse error:', e);
+          // Fallback: navigate to search
+          navigateToPatternSearch(p);
+        }
+      } else {
+        // Fallback: navigate to search
+        navigateToPatternSearch(p);
+      }
+    };
+    xhr.onerror = function() {
+      navigateToPatternSearch(p);
+    };
+    xhr.send();
+  }
+
+  function navigateToPatternSearch(p) {
+    var searchText = p.example || p.pattern || '';
     State.state.searchQuery = searchText;
     var searchInput = document.getElementById('search-input');
     if (searchInput) searchInput.value = searchText;
@@ -227,13 +317,126 @@ var Analytics = (function() {
     if (timeFilter) timeFilter.value = '1h';
 
     State.state.searchPage = 1;
-
-    // Switch to search view and execute
     State.setView('search');
     Search.execute();
-
-    // Show pattern detail in the panel
     Panel.renderPattern(p);
+  }
+
+  function showPatternBreakdown(pattern, data) {
+    // Remove any existing overlay
+    closePatternOverlay();
+
+    // Store for action button access
+    overlayPattern = pattern;
+
+    var lc = Utils.levelClass(pattern.level);
+
+    var html = '<div class="pattern-overlay" onclick="Analytics.closePatternOverlay()">';
+    html += '<div class="pattern-overlay-content" onclick="event.stopPropagation()">';
+
+    // Header
+    html += '<div class="pattern-overlay-header">';
+    html += '<h3><span class="pattern-level ' + lc + '" style="display:inline-block;vertical-align:middle;margin-right:6px;"></span>';
+    html += Utils.escapeHtml(pattern.pattern || pattern.example || '') + '</h3>';
+    html += '<button class="pattern-overlay-btn" onclick="Analytics.closePatternOverlay()" title="Close">&times;</button>';
+    html += '</div>';
+
+    // Total count
+    html += '<div style="font-size:var(--font-size-sm);color:var(--text-secondary);margin-bottom:12px;font-family:var(--font-mono);">';
+    html += Utils.formatNumber(data.total || pattern.count || 0) + ' occurrences in the last hour';
+    html += '</div>';
+
+    // By Source section
+    if (data.by_source && data.by_source.length > 0) {
+      html += '<div class="pattern-breakdown-section">';
+      html += '<h4>By Source</h4>';
+      var maxSrcCount = data.by_source[0].count || 1;
+      for (var i = 0; i < data.by_source.length; i++) {
+        var src = data.by_source[i];
+        var srcPct = maxSrcCount > 0 ? ((src.count || 0) / maxSrcCount * 100) : 0;
+        html += '<div class="source-bar-item" style="padding:4px;">';
+        html += '<span class="source-bar-name" style="color:' + Utils.sourceColor(src.source) + '">' + Utils.escapeHtml(src.source) + '</span>';
+        html += '<div class="source-bar-track"><div class="source-bar-fill" style="width:' + srcPct + '%;background:' + Utils.sourceColor(src.source) + '"></div></div>';
+        html += '<span class="source-bar-count">' + Utils.formatNumber(src.count) + '</span>';
+        html += '</div>';
+      }
+      html += '</div>';
+    }
+
+    // By Variation section
+    if (data.by_variation && data.by_variation.length > 0) {
+      html += '<div class="pattern-breakdown-section">';
+      html += '<h4>Top Variations</h4>';
+      for (var j = 0; j < data.by_variation.length; j++) {
+        var v = data.by_variation[j];
+        var escapedMsg = Utils.escapeHtml(v.message).replace(/'/g, "\\'").replace(/"/g, '&quot;');
+        html += '<div class="pattern-variation-item" onclick="Analytics.selectVariation(\'' + escapedMsg + '\')" title="Click to search for this variation">';
+        html += '<span class="pattern-variation-text">' + Utils.escapeHtml(v.message) + '</span>';
+        html += '<span class="pattern-variation-count">&times; ' + Utils.formatNumber(v.count) + '</span>';
+        html += '</div>';
+      }
+      html += '</div>';
+    }
+
+    // Actions
+    var escapedSearch = Utils.escapeHtml(pattern.example || pattern.pattern || '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+    html += '<div class="pattern-overlay-actions">';
+    html += '<button class="pattern-overlay-btn primary" onclick="Analytics.viewOverlayPatternInSearch()">View all in search</button>';
+    html += '<button class="pattern-overlay-btn danger" onclick="Analytics.suppressOverlayPattern()">Suppress pattern</button>';
+    html += '<button class="pattern-overlay-btn" onclick="Analytics.closePatternOverlay()">Close</button>';
+    html += '</div>';
+
+    html += '</div></div>';
+
+    // Insert overlay into document
+    var overlay = document.createElement('div');
+    overlay.id = 'pattern-breakdown-overlay';
+    overlay.innerHTML = html;
+    document.body.appendChild(overlay);
+
+    // Close on Escape
+    document.addEventListener('keydown', patternOverlayEscHandler);
+  }
+
+  function viewOverlayPatternInSearch() {
+    if (!overlayPattern) return;
+    closePatternOverlay();
+    navigateToPatternSearch(overlayPattern);
+  }
+
+  function suppressOverlayPattern() {
+    if (!overlayPattern) return;
+    var msg = overlayPattern.example || overlayPattern.pattern || '';
+    closePatternOverlay();
+    Insights.suppressByTitle('Repeated error: ' + msg);
+  }
+
+  function patternOverlayEscHandler(e) {
+    if (e.key === 'Escape') {
+      closePatternOverlay();
+    }
+  }
+
+  function closePatternOverlay() {
+    var existing = document.getElementById('pattern-breakdown-overlay');
+    if (existing) existing.remove();
+    document.removeEventListener('keydown', patternOverlayEscHandler);
+  }
+
+  function selectVariation(message) {
+    closePatternOverlay();
+    // Navigate to search with this exact variation
+    State.state.searchQuery = message;
+    var searchInput = document.getElementById('search-input');
+    if (searchInput) searchInput.value = message;
+
+    State.state.searchTimeRange = '1h';
+    var timeFilter = document.getElementById('time-filter');
+    if (timeFilter) timeFilter.value = '1h';
+
+    State.state.searchPage = 1;
+    State.setView('search');
+    Search.execute();
   }
 
   // Navigate to search view filtered to show all errors for a specific source
@@ -441,8 +644,13 @@ var Analytics = (function() {
     renderPatterns: renderPatterns,
     renderSourceBreakdown: renderSourceBreakdown,
     selectPattern: selectPattern,
+    navigateToPatternSearch: navigateToPatternSearch,
     showSourceErrors: showSourceErrors,
     setTimelineRange: setTimelineRange,
     fetchAndRenderTimeline: fetchAndRenderTimeline,
+    closePatternOverlay: closePatternOverlay,
+    selectVariation: selectVariation,
+    viewOverlayPatternInSearch: viewOverlayPatternInSearch,
+    suppressOverlayPattern: suppressOverlayPattern,
   };
 })();

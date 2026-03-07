@@ -4,7 +4,7 @@ use mongodb::bson::{self, doc, Document, Bson};
 use mongodb::Database;
 use mongodb::options::FindOptions;
 use crate::error::DlaError;
-use crate::models::{LogEntry, AnalyticsSnapshot, LogSummary, SearchQuery, SearchResult, SourceInfo, LogLevel};
+use crate::models::{LogEntry, AnalyticsSnapshot, LogSummary, SearchQuery, SearchResult, SourceInfo, LogLevel, DetectedQuery, QueryAnalytics, OperationCount, CollectionStats, PatternBreakdown, PatternSourceCount, PatternVariation};
 
 /// Convert a LogEntry to a BSON Document with proper Date types
 fn log_entry_to_doc(entry: &LogEntry) -> Document {
@@ -343,4 +343,306 @@ pub async fn get_logs_for_window(
     let entries: Vec<LogEntry> = docs.iter().filter_map(doc_to_log_entry).collect();
 
     Ok(entries)
+}
+
+// ─── Detected MongoDB Queries ────────────────────────────────
+
+/// Convert a DetectedQuery to a BSON Document
+fn detected_query_to_doc(q: &DetectedQuery) -> Document {
+    let mut doc = doc! {
+        "timestamp": bson::DateTime::from_chrono(q.timestamp),
+        "source": &q.source,
+        "operation": &q.operation,
+        "collection_name": &q.collection_name,
+        "query_text": &q.query_text,
+        "raw_line": &q.raw_line,
+        "ingested_at": bson::DateTime::from_chrono(q.ingested_at),
+    };
+    if let Some(dur) = q.duration_ms {
+        doc.insert("duration_ms", dur);
+    }
+    doc
+}
+
+/// Convert a BSON Document to DetectedQuery
+fn doc_to_detected_query(doc: &Document) -> Option<DetectedQuery> {
+    Some(DetectedQuery {
+        id: doc.get_object_id("_id").ok().map(|oid| oid.to_owned()),
+        timestamp: doc.get_datetime("timestamp").ok()?.to_chrono(),
+        source: doc.get_str("source").unwrap_or("").to_string(),
+        operation: doc.get_str("operation").unwrap_or("").to_string(),
+        collection_name: doc.get_str("collection_name").unwrap_or("").to_string(),
+        duration_ms: doc.get_f64("duration_ms").ok(),
+        query_text: doc.get_str("query_text").unwrap_or("").to_string(),
+        raw_line: doc.get_str("raw_line").unwrap_or("").to_string(),
+        ingested_at: doc.get_datetime("ingested_at").ok()?.to_chrono(),
+    })
+}
+
+/// Clear all detected queries (called on startup to re-derive from existing logs)
+pub async fn clear_detected_queries(db: &Database) -> Result<u64, DlaError> {
+    let collection = db.collection::<Document>("detected_queries");
+    let result = collection.delete_many(doc! {}).await?;
+    Ok(result.deleted_count)
+}
+
+/// Clear old analytics snapshots (called on startup to re-compute fresh)
+pub async fn clear_analytics_snapshots(db: &Database) -> Result<u64, DlaError> {
+    let collection = db.collection::<Document>("analytics_snapshots");
+    let result = collection.delete_many(doc! {}).await?;
+    Ok(result.deleted_count)
+}
+
+/// Insert a batch of detected queries
+pub async fn insert_detected_queries(db: &Database, queries: &[DetectedQuery]) -> Result<u64, DlaError> {
+    if queries.is_empty() {
+        return Ok(0);
+    }
+    let collection = db.collection::<Document>("detected_queries");
+    let docs: Vec<Document> = queries.iter().map(detected_query_to_doc).collect();
+    let result = collection.insert_many(docs).await?;
+    Ok(result.inserted_ids.len() as u64)
+}
+
+/// Get detected queries with filters
+pub async fn get_detected_queries(
+    db: &Database,
+    source: Option<&str>,
+    operation: Option<&str>,
+    min_duration_ms: Option<f64>,
+    hours: u64,
+    page: u64,
+    limit: u64,
+) -> Result<(Vec<DetectedQuery>, u64), DlaError> {
+    let collection = db.collection::<Document>("detected_queries");
+    let since = Utc::now() - chrono::Duration::hours(hours as i64);
+
+    let mut filter = doc! {
+        "timestamp": { "$gte": bson::DateTime::from_chrono(since) }
+    };
+    if let Some(s) = source {
+        if !s.is_empty() {
+            filter.insert("source", s);
+        }
+    }
+    if let Some(op) = operation {
+        if !op.is_empty() {
+            filter.insert("operation", op);
+        }
+    }
+    if let Some(min_dur) = min_duration_ms {
+        filter.insert("duration_ms", doc! { "$gte": min_dur });
+    }
+
+    let total = collection.count_documents(filter.clone()).await? as u64;
+
+    let skip = (page.max(1) - 1) * limit;
+    let options = FindOptions::builder()
+        .sort(doc! { "timestamp": -1 })
+        .skip(Some(skip))
+        .limit(Some(limit as i64))
+        .build();
+
+    let cursor = collection.find(filter).with_options(options).await?;
+    let docs: Vec<Document> = cursor.try_collect().await?;
+    let queries: Vec<DetectedQuery> = docs.iter().filter_map(doc_to_detected_query).collect();
+
+    Ok((queries, total))
+}
+
+/// Get query analytics aggregation
+pub async fn get_query_analytics(db: &Database, hours: u64) -> Result<QueryAnalytics, DlaError> {
+    let collection = db.collection::<Document>("detected_queries");
+    let since = Utc::now() - chrono::Duration::hours(hours as i64);
+    let since_bson = bson::DateTime::from_chrono(since);
+
+    let match_stage = doc! { "$match": { "timestamp": { "$gte": &since_bson } } };
+
+    // Operation breakdown
+    let op_pipeline = vec![
+        match_stage.clone(),
+        doc! { "$group": { "_id": "$operation", "count": { "$sum": 1 } } },
+        doc! { "$sort": { "count": -1 } },
+    ];
+    let mut op_cursor = collection.aggregate(op_pipeline).await?;
+    let mut operation_breakdown = Vec::new();
+    let mut total_queries: i64 = 0;
+    while let Some(d) = op_cursor.try_next().await? {
+        let count = d.get_i64("count").unwrap_or(d.get_i32("count").map(|v| v as i64).unwrap_or(0));
+        total_queries += count;
+        operation_breakdown.push(OperationCount {
+            operation: d.get_str("_id").unwrap_or("unknown").to_string(),
+            count,
+        });
+    }
+
+    // Collection breakdown
+    let col_pipeline = vec![
+        match_stage.clone(),
+        doc! { "$group": {
+            "_id": "$collection_name",
+            "count": { "$sum": 1 },
+            "avg_duration_ms": { "$avg": { "$ifNull": ["$duration_ms", 0.0] } },
+            "slow_count": { "$sum": { "$cond": [{ "$gt": [{ "$ifNull": ["$duration_ms", 0] }, 100] }, 1, 0] } },
+        }},
+        doc! { "$sort": { "count": -1 } },
+        doc! { "$limit": 20 },
+    ];
+    let mut col_cursor = collection.aggregate(col_pipeline).await?;
+    let mut collection_breakdown = Vec::new();
+    while let Some(d) = col_cursor.try_next().await? {
+        collection_breakdown.push(CollectionStats {
+            collection: d.get_str("_id").unwrap_or("unknown").to_string(),
+            count: d.get_i64("count").unwrap_or(d.get_i32("count").map(|v| v as i64).unwrap_or(0)),
+            avg_duration_ms: d.get_f64("avg_duration_ms").unwrap_or(0.0),
+            slow_count: d.get_i64("slow_count").unwrap_or(d.get_i32("slow_count").map(|v| v as i64).unwrap_or(0)),
+        });
+    }
+
+    // Overall stats
+    let stats_pipeline = vec![
+        match_stage.clone(),
+        doc! { "$group": {
+            "_id": null,
+            "total": { "$sum": 1 },
+            "slow": { "$sum": { "$cond": [{ "$gt": [{ "$ifNull": ["$duration_ms", 0] }, 100] }, 1, 0] } },
+            "avg_dur": { "$avg": { "$ifNull": ["$duration_ms", 0.0] } },
+            "max_dur": { "$max": { "$ifNull": ["$duration_ms", 0.0] } },
+        }},
+    ];
+    let mut stats_cursor = collection.aggregate(stats_pipeline).await?;
+    let (slow_queries, avg_duration_ms, max_duration_ms) = if let Some(d) = stats_cursor.try_next().await? {
+        (
+            d.get_i64("slow").unwrap_or(d.get_i32("slow").map(|v| v as i64).unwrap_or(0)),
+            d.get_f64("avg_dur").unwrap_or(0.0),
+            d.get_f64("max_dur").unwrap_or(0.0),
+        )
+    } else {
+        (0, 0.0, 0.0)
+    };
+
+    // Top 10 slowest queries
+    let slow_pipeline = vec![
+        match_stage,
+        doc! { "$match": { "duration_ms": { "$exists": true, "$gt": 0 } } },
+        doc! { "$sort": { "duration_ms": -1 } },
+        doc! { "$limit": 10 },
+    ];
+    let slow_cursor = collection.aggregate(slow_pipeline).await?;
+    let slow_docs: Vec<Document> = slow_cursor.try_collect().await?;
+    let recent_slow: Vec<DetectedQuery> = slow_docs.iter().filter_map(doc_to_detected_query).collect();
+
+    let window_secs = (hours * 3600) as f64;
+    let queries_per_sec = if window_secs > 0.0 { total_queries as f64 / window_secs } else { 0.0 };
+
+    Ok(QueryAnalytics {
+        total_queries,
+        slow_queries,
+        avg_duration_ms,
+        max_duration_ms,
+        queries_per_sec,
+        operation_breakdown,
+        collection_breakdown,
+        recent_slow,
+    })
+}
+
+// ─── Pattern Breakdown ──────────────────────────────────────
+
+/// Get breakdown of a normalized error pattern
+pub async fn get_pattern_breakdown(
+    db: &Database,
+    pattern: &str,
+    level: Option<&str>,
+    source: Option<&str>,
+    hours: u64,
+) -> Result<PatternBreakdown, DlaError> {
+    let collection = db.collection::<Document>("log_entries");
+    let since = Utc::now() - chrono::Duration::hours(hours as i64);
+
+    // Build a text search filter using the pattern as keywords
+    let mut filter = doc! {
+        "timestamp": { "$gte": bson::DateTime::from_chrono(since) },
+    };
+    if let Some(lvl) = level {
+        if !lvl.is_empty() {
+            filter.insert("level", lvl.to_uppercase());
+        }
+    }
+    if let Some(src) = source {
+        if !src.is_empty() {
+            filter.insert("source", src);
+        }
+    }
+
+    // Use regex to match the first 40 meaningful chars of the pattern
+    // Strip normalization placeholders for regex matching
+    let search_text = pattern.replace("<UUID>", "")
+        .replace("<IP>", "")
+        .replace("<HEX>", "")
+        .replace("<N>", "");
+    let search_words: Vec<&str> = search_text.split_whitespace()
+        .filter(|w| w.len() >= 3)
+        .take(5)
+        .collect();
+
+    if search_words.is_empty() {
+        return Ok(PatternBreakdown {
+            pattern: pattern.to_string(),
+            level: level.unwrap_or("").to_string(),
+            total: 0,
+            by_source: vec![],
+            by_variation: vec![],
+        });
+    }
+
+    // Build a regex that matches messages containing all key words
+    let regex_parts: Vec<String> = search_words.iter()
+        .map(|w| regex::escape(w))
+        .collect();
+    let regex_pattern = regex_parts.join(".*");
+    filter.insert("message", doc! { "$regex": &regex_pattern, "$options": "i" });
+
+    // Count by source
+    let source_pipeline = vec![
+        doc! { "$match": filter.clone() },
+        doc! { "$group": { "_id": "$source", "count": { "$sum": 1 } } },
+        doc! { "$sort": { "count": -1 } },
+        doc! { "$limit": 20 },
+    ];
+    let mut source_cursor = collection.aggregate(source_pipeline).await?;
+    let mut by_source = Vec::new();
+    let mut total: i64 = 0;
+    while let Some(d) = source_cursor.try_next().await? {
+        let count = d.get_i64("count").unwrap_or(d.get_i32("count").map(|v| v as i64).unwrap_or(0));
+        total += count;
+        by_source.push(PatternSourceCount {
+            source: d.get_str("_id").unwrap_or("unknown").to_string(),
+            count,
+        });
+    }
+
+    // Count by exact message variation (top 10)
+    let variation_pipeline = vec![
+        doc! { "$match": filter },
+        doc! { "$group": { "_id": "$message", "count": { "$sum": 1 } } },
+        doc! { "$sort": { "count": -1 } },
+        doc! { "$limit": 10 },
+    ];
+    let mut var_cursor = collection.aggregate(variation_pipeline).await?;
+    let mut by_variation = Vec::new();
+    while let Some(d) = var_cursor.try_next().await? {
+        by_variation.push(PatternVariation {
+            message: d.get_str("_id").unwrap_or("").to_string(),
+            count: d.get_i64("count").unwrap_or(d.get_i32("count").map(|v| v as i64).unwrap_or(0)),
+        });
+    }
+
+    Ok(PatternBreakdown {
+        pattern: pattern.to_string(),
+        level: level.unwrap_or("").to_string(),
+        total,
+        by_source,
+        by_variation,
+    })
 }

@@ -1,6 +1,7 @@
 pub mod patterns;
 pub mod anomaly;
 pub mod insights;
+pub mod query_detector;
 
 use std::sync::Arc;
 use chrono::Utc;
@@ -22,6 +23,18 @@ pub async fn run_analyzer(
     poll_interval_secs: u64,
 ) {
     let mut interval = time::interval(Duration::from_secs(poll_interval_secs));
+    // Start scanning from 1 hour ago to re-derive queries from existing logs on restart
+    let mut last_query_scan = Utc::now() - chrono::Duration::hours(1);
+
+    // Clear derived data on startup so it gets re-computed from existing log entries
+    match queries::clear_detected_queries(&db).await {
+        Ok(n) => { if n > 0 { info!("Cleared {} old detected queries for re-derivation", n); } }
+        Err(e) => error!("Failed to clear detected queries: {}", e),
+    }
+    match queries::clear_analytics_snapshots(&db).await {
+        Ok(n) => { if n > 0 { info!("Cleared {} old analytics snapshots for re-derivation", n); } }
+        Err(e) => error!("Failed to clear analytics snapshots: {}", e),
+    }
 
     info!("Analytics worker started (interval: {}s)", poll_interval_secs);
 
@@ -57,6 +70,24 @@ pub async fn run_analyzer(
                 }
             }
         }
+
+        // Scan for MongoDB queries (only process entries ingested since last scan)
+        for source in &sources {
+            match query_detector::scan_logs_for_queries(&db, source, last_query_scan, now).await {
+                Ok(detected) => {
+                    if !detected.is_empty() {
+                        debug!("Detected {} MongoDB queries from source '{}'", detected.len(), source);
+                        if let Err(e) = queries::insert_detected_queries(&db, &detected).await {
+                            error!("Failed to store detected queries for {}: {}", source, e);
+                        }
+                    }
+                }
+                Err(e) => {
+                    debug!("Query detection failed for {}: {}", source, e);
+                }
+            }
+        }
+        last_query_scan = now;
 
         if snapshots.is_empty() {
             continue;

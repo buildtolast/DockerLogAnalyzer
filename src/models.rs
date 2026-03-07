@@ -246,6 +246,71 @@ pub struct ContainerHealth {
     pub started_at: Option<DateTime<Utc>>,
 }
 
+// ─── Detected MongoDB Queries ────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DetectedQuery {
+    #[serde(rename = "_id", skip_serializing_if = "Option::is_none")]
+    pub id: Option<bson::oid::ObjectId>,
+    pub timestamp: DateTime<Utc>,
+    pub source: String,
+    pub operation: String,
+    pub collection_name: String,
+    pub duration_ms: Option<f64>,
+    pub query_text: String,
+    pub raw_line: String,
+    pub ingested_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QueryAnalytics {
+    pub total_queries: i64,
+    pub slow_queries: i64,
+    pub avg_duration_ms: f64,
+    pub max_duration_ms: f64,
+    pub queries_per_sec: f64,
+    pub operation_breakdown: Vec<OperationCount>,
+    pub collection_breakdown: Vec<CollectionStats>,
+    pub recent_slow: Vec<DetectedQuery>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OperationCount {
+    pub operation: String,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CollectionStats {
+    pub collection: String,
+    pub count: i64,
+    pub avg_duration_ms: f64,
+    pub slow_count: i64,
+}
+
+// ─── Pattern Breakdown ──────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PatternBreakdown {
+    pub pattern: String,
+    pub level: String,
+    pub total: i64,
+    pub by_source: Vec<PatternSourceCount>,
+    pub by_variation: Vec<PatternVariation>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PatternSourceCount {
+    pub source: String,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PatternVariation {
+    pub message: String,
+    pub count: i64,
+}
+
 // ─── Container Filter (runtime-mutable) ─────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

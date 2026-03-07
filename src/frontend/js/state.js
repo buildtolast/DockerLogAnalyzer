@@ -107,9 +107,46 @@ var State = (function() {
     emit('streamPausedChanged', paused);
   }
 
+  var analyticsThrottleTimer = null;
+  var pendingAnalytics = null;
+
   function setAnalytics(data) {
+    // Skip if data is identical (prevents visual flash from redundant WS updates)
+    var newKey = analyticsFingerprint(data);
+    var oldKey = analyticsFingerprint(state.analytics);
+    if (newKey === oldKey && state.analytics && (Array.isArray(state.analytics) ? state.analytics.length > 0 : true)) {
+      return; // no change
+    }
+
+    // Throttle re-renders: max once per 3s for WS-driven updates
+    if (analyticsThrottleTimer) {
+      pendingAnalytics = data;
+      return;
+    }
+
     state.analytics = data;
     emit('analyticsChanged', data);
+
+    analyticsThrottleTimer = setTimeout(function() {
+      analyticsThrottleTimer = null;
+      if (pendingAnalytics) {
+        var pd = pendingAnalytics;
+        pendingAnalytics = null;
+        setAnalytics(pd);
+      }
+    }, 3000);
+  }
+
+  function analyticsFingerprint(data) {
+    if (!data) return '';
+    var arr = Array.isArray(data) ? data : [data];
+    var parts = [];
+    for (var i = 0; i < arr.length; i++) {
+      var s = arr[i];
+      parts.push((s.source || '') + ':' + (s.error_count || 0) + ':' + (s.warn_count || 0) + ':' + (s.total_count || 0));
+    }
+    parts.sort();
+    return parts.join('|');
   }
 
   function setSources(sources) {

@@ -282,6 +282,59 @@ var Panel = (function() {
     content.innerHTML = html;
   }
 
+  function renderQueryDetail(q) {
+    var panel = document.getElementById('panel');
+    var content = document.getElementById('panel-content');
+    var title = document.getElementById('panel-title');
+
+    if (!q) {
+      panel.style.display = 'none';
+      return;
+    }
+
+    panel.style.display = 'flex';
+    panel.style.width = State.state.panelWidth + 'px';
+    if (title) title.textContent = 'Query Detail';
+
+    var dur = q.duration_ms != null ? Math.round(q.duration_ms) : null;
+    var durCls = dur != null ? (dur > 200 ? 'error' : dur > 50 ? 'warn' : 'info') : '';
+
+    var html = '';
+
+    // Query metadata
+    html += '<div class="panel-section">';
+    html += '<div class="panel-section-title">Query Info</div>';
+    html += '<div class="panel-field"><span class="panel-field-label">Operation</span>';
+    html += '<span class="panel-field-value"><span class="query-operation-badge">' + Utils.escapeHtml(q.operation || '') + '</span></span></div>';
+    html += '<div class="panel-field"><span class="panel-field-label">Collection</span>';
+    html += '<span class="panel-field-value" style="color:' + Utils.sourceColor(q.collection_name || '') + ';font-weight:600;">' + Utils.escapeHtml(q.collection_name || '') + '</span></div>';
+    if (dur != null) {
+      html += '<div class="panel-field"><span class="panel-field-label">Duration</span>';
+      html += '<span class="panel-field-value"><span class="query-duration-badge ' + durCls + '">' + dur + 'ms</span></span></div>';
+    }
+    html += '<div class="panel-field"><span class="panel-field-label">Source</span>';
+    html += '<span class="panel-field-value" style="color:' + Utils.sourceColor(q.source || '') + '">' + Utils.escapeHtml(q.source || '') + '</span></div>';
+    html += '<div class="panel-field"><span class="panel-field-label">Time</span>';
+    html += '<span class="panel-field-value">' + Utils.escapeHtml(q.timestamp ? Utils.formatTimestampFull(q.timestamp) : '') + '</span></div>';
+    html += '</div>';
+
+    // Full query text
+    html += '<div class="panel-section">';
+    html += '<div class="panel-section-title">Query Text</div>';
+    html += '<div class="panel-message" style="user-select:text;cursor:text;">' + Utils.escapeHtml(q.query_text || '') + '</div>';
+    html += '</div>';
+
+    // Raw line
+    if (q.raw_line && q.raw_line !== q.query_text) {
+      html += '<div class="panel-section">';
+      html += '<div class="panel-section-title">Raw Line</div>';
+      html += '<div class="panel-message" style="user-select:text;cursor:text;">' + Utils.escapeHtml(q.raw_line) + '</div>';
+      html += '</div>';
+    }
+
+    content.innerHTML = html;
+  }
+
   return {
     render: render,
     close: close,
@@ -289,5 +342,6 @@ var Panel = (function() {
     navigateToLog: navigateToLog,
     initResize: initResize,
     renderPattern: renderPattern,
+    renderQueryDetail: renderQueryDetail,
   };
 })();

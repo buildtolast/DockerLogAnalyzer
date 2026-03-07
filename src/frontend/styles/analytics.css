@@ -56,6 +56,21 @@
 .card-trend.spike { color: var(--danger); }
 .card-trend.normal { color: var(--text-muted); }
 
+/* Suppressed note on analytics cards */
+.card-suppressed-note {
+  font-size: 10px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  background: var(--bg-body);
+  border: 1px solid var(--border-light);
+  border-radius: 3px;
+  padding: 1px 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  align-self: flex-start;
+  cursor: help;
+}
+
 /* Anomaly badge */
 .anomaly-badge {
   display: inline-flex;
@@ -113,6 +128,18 @@
   width: 24px;
   text-align: right;
   flex-shrink: 0;
+}
+
+.pattern-source {
+  font-size: 10px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: var(--bg-body);
+  line-height: 1.4;
 }
 
 .pattern-text {
@@ -277,6 +304,11 @@
   width: 60px;
   text-align: right;
   flex-shrink: 0;
+}
+
+/* Source row where all errors are suppressed */
+.source-bar-item.all-suppressed {
+  opacity: 0.5;
 }
 
 /* Suppressed indicator in source breakdown */
