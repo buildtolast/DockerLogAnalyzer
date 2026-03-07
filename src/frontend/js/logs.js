@@ -87,10 +87,19 @@ var Logs = (function() {
       tdSource.style.color = Utils.sourceColor(entry.source || '');
       tr.appendChild(tdSource);
 
-      // Message
+      // Message (show first line only for multi-line entries)
       var tdMsg = document.createElement('td');
       tdMsg.className = 'col-message';
-      tdMsg.textContent = Utils.truncate(entry.message || entry.raw_line || '', 200);
+      var fullMsg = entry.message || entry.raw_line || '';
+      var firstLine = fullMsg.split('\n')[0];
+      tdMsg.textContent = Utils.truncate(firstLine, 200);
+      var lineCount = entry.line_count || 1;
+      if (lineCount > 1) {
+        var mlBadge = document.createElement('span');
+        mlBadge.className = 'multiline-badge';
+        mlBadge.textContent = '+' + (lineCount - 1) + ' lines';
+        tdMsg.appendChild(mlBadge);
+      }
       if (suppressed) {
         var suppressedBadge = document.createElement('span');
         suppressedBadge.className = 'suppressed-badge';

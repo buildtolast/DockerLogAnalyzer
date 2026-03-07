@@ -209,7 +209,46 @@ pub async fn run_collector(
     }
 }
 
-/// Read new lines from a file starting at the given position
+/// Maximum number of continuation lines to merge into a single entry (safety limit)
+const MAX_CONTINUATION_LINES: usize = 50;
+
+/// Accumulator for multi-line log entries (stack traces, exceptions, etc.)
+struct PendingEntry {
+    first_line: String,
+    extra_lines: Vec<String>,
+    parsed: parser::ParsedLine,
+    source: String,
+    file_path: String,
+    timestamp: chrono::DateTime<Utc>,
+}
+
+impl PendingEntry {
+    fn into_log_entry(self, now: chrono::DateTime<Utc>) -> LogEntry {
+        let line_count = 1 + self.extra_lines.len() as u32;
+        let mut full_message = self.parsed.message;
+        let mut full_raw = self.first_line;
+        for extra in &self.extra_lines {
+            full_message.push('\n');
+            full_message.push_str(extra);
+            full_raw.push('\n');
+            full_raw.push_str(extra);
+        }
+        LogEntry {
+            id: None,
+            timestamp: self.timestamp,
+            level: self.parsed.level,
+            source: self.source,
+            message: full_message,
+            raw_line: full_raw,
+            file_path: self.file_path,
+            ingested_at: now,
+            line_count,
+        }
+    }
+}
+
+/// Read new lines from a file starting at the given position.
+/// Merges continuation lines (stack traces, etc.) into the parent entry.
 async fn read_new_lines(
     path: &Path,
     start_pos: u64,
@@ -224,6 +263,7 @@ async fn read_new_lines(
     let mut pos = start_pos;
     let now = Utc::now();
     let file_path_str = path.display().to_string();
+    let mut pending: Option<PendingEntry> = None;
 
     while let Some(line) = lines.next_line().await? {
         pos += line.len() as u64 + 1; // +1 for newline
@@ -232,18 +272,38 @@ async fn read_new_lines(
             continue;
         }
 
-        let parsed = parser::parse_log_line(&line, source);
+        // Check if this line is a continuation of the previous entry
+        if parser::is_continuation_line(&line) {
+            if let Some(ref mut p) = pending {
+                if p.extra_lines.len() < MAX_CONTINUATION_LINES {
+                    p.extra_lines.push(line);
+                }
+                continue;
+            }
+            // No pending entry — treat as standalone (orphan continuation at file start)
+        }
 
-        entries.push(LogEntry {
-            id: None,
-            timestamp: parsed.timestamp.unwrap_or(now),
-            level: parsed.level,
+        // This is a new log entry — flush any pending entry first
+        if let Some(p) = pending.take() {
+            entries.push(p.into_log_entry(now));
+        }
+
+        // Start a new pending entry
+        let parsed = parser::parse_log_line(&line, source);
+        let ts = parsed.timestamp.unwrap_or(now);
+        pending = Some(PendingEntry {
+            first_line: line,
+            extra_lines: Vec::new(),
+            parsed,
             source: source.to_string(),
-            message: parsed.message,
-            raw_line: line,
             file_path: file_path_str.clone(),
-            ingested_at: now,
+            timestamp: ts,
         });
+    }
+
+    // Flush final pending entry
+    if let Some(p) = pending.take() {
+        entries.push(p.into_log_entry(now));
     }
 
     Ok((entries, pos))

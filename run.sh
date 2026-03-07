@@ -5,7 +5,7 @@
 # Usage:
 #   ./run.sh                      # Run with defaults (local MongoDB, ./logs/)
 #   ./run.sh --full               # Full stack: Docker (MongoDB) + App
-#   ./run.sh --docker             # Docker only: start MongoDB (no app)
+#   ./run.sh --docker             # Start app + MongoDB if not already running
 #   ./run.sh --stop               # Stop whatever was started (auto-detects mode)
 #   ./run.sh --test               # Run all tests
 #   ./run.sh --release            # Build and run in release mode
@@ -49,7 +49,7 @@ print_help() {
     echo "Usage:"
     echo "  ./run.sh                Run from source with cargo (default)"
     echo "  ./run.sh --full         Full stack: Docker (MongoDB) then run app"
-    echo "  ./run.sh --docker       Docker only: start MongoDB (no app)"
+    echo "  ./run.sh --docker       Start app + MongoDB if not already running"
     echo "  ./run.sh --stop         Stop whatever was started (auto-detects mode)"
     echo "  ./run.sh --test         Run all tests"
     echo "  ./run.sh --release      Build and run in release mode"
@@ -151,64 +151,47 @@ run_release() {
 }
 
 run_full() {
-    echo "Starting Docker environment (MongoDB)..."
-    echo ""
-    docker compose up -d mongodb
-    echo ""
-
-    # Wait for MongoDB to be healthy
-    echo "Waiting for MongoDB to be ready..."
-    local attempts=0
-    while [[ $attempts -lt 30 ]]; do
-        if docker compose exec -T mongodb mongosh --eval "db.adminCommand('ping')" >/dev/null 2>&1; then
-            echo "MongoDB is ready."
-            break
-        fi
-        attempts=$((attempts + 1))
-        sleep 2
-    done
-
-    if [[ $attempts -ge 30 ]]; then
-        echo "Warning: MongoDB health check timed out, starting app anyway..."
-    fi
-
+    ensure_mongo
     echo ""
     run_cargo
 }
 
-run_docker() {
-    echo "Starting Docker environment (MongoDB)..."
+ensure_mongo() {
+    # Check if MongoDB is already running on port 27017
+    if nc -z localhost 27017 2>/dev/null; then
+        echo "MongoDB already running on port 27017 — using existing instance."
+        return 0
+    fi
+
+    echo "No MongoDB found on port 27017 — starting Docker container..."
     echo ""
     docker compose up -d mongodb
-    echo ""
-    echo "MongoDB:  localhost:27017"
-    echo ""
-    echo "To run the dashboard:"
-    echo "  ./run.sh"
-    echo ""
-    echo "Logs:  docker compose logs -f mongodb"
-    echo "Stop:  ./run.sh --stop"
-}
 
-run_demo() {
-    # Start full stack
-    echo "Starting full stack with demo data..."
-    echo ""
-    docker compose up -d mongodb
-    echo ""
-
-    # Wait for MongoDB
+    # Wait for MongoDB to be ready
     echo "Waiting for MongoDB..."
     local attempts=0
     while [[ $attempts -lt 30 ]]; do
-        if docker compose exec -T mongodb mongosh --eval "db.adminCommand('ping')" >/dev/null 2>&1; then
+        if nc -z localhost 27017 2>/dev/null; then
             echo "MongoDB is ready."
-            break
+            return 0
         fi
         attempts=$((attempts + 1))
         sleep 2
     done
+    echo "Warning: MongoDB health check timed out, continuing anyway..."
+}
 
+run_docker() {
+    ensure_mongo
+    echo ""
+    run_cargo
+}
+
+run_demo() {
+    # Start full stack with demo data
+    echo "Starting full stack with demo data..."
+    echo ""
+    ensure_mongo
     echo ""
 
     # Ensure logs directory
@@ -283,12 +266,14 @@ generate_demo_logs() {
             local coll=${mongo_collections[$((RANDOM % ${#mongo_collections[@]}))]}
             local filt=${mongo_filters[$((RANDOM % ${#mongo_filters[@]}))]}
             local dur=$((RANDOM % 500 + 1))
-            local fmt=$((RANDOM % 4))
+            local fmt=$((RANDOM % 6))
             case $fmt in
                 0) msg="db.${coll}.${op}(${filt}) took ${dur}ms" ; level="DEBUG" ;;
                 1) msg="command succeeded { ${op}: \"${coll}\", filter: ${filt} } took ${dur}ms" ; level="DEBUG" ;;
                 2) msg="MongoDB query: ${op} on collection '${coll}' took ${dur}ms" ; level="DEBUG" ;;
                 3) msg="Mongoose: ${coll}.${op}(${filt}) (${dur}ms)" ; level="DEBUG" ;;
+                4) msg="${op} using query: ${filt} fields: Document{{}} for class: class com.example.Model in collection: ${coll}" ; level="DEBUG" ;;
+                5) msg="Calling ${op} using query: ${filt} and update: { \"\\\$set\" : { \"status\" : \"done\" } } in collection: ${coll}" ; level="DEBUG" ;;
             esac
         else
             case $level in

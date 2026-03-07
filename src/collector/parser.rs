@@ -126,6 +126,48 @@ fn parse_timestamp(s: &str) -> Option<DateTime<Utc>> {
     None
 }
 
+// Timestamp prefix: line starts with a date like 2024-01-15T... or 2024-01-15 14:...
+static TIMESTAMP_PREFIX_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^\d{4}-\d{2}-\d{2}[T ]").unwrap()
+});
+
+// New log entry: line starts with a level keyword (optionally bracketed)
+static NEW_ENTRY_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^(?:\[?\s*)(?:TRACE|DEBUG|DBG|INFO|INF|WARN|WRN|WARNING|ERROR|ERR|FATAL|FTL|CRITICAL|CRIT|PANIC)[\s\]\[]").unwrap()
+});
+
+/// Check if a line looks like the start of a new log entry (has timestamp or level prefix)
+fn looks_like_new_entry(line: &str) -> bool {
+    TIMESTAMP_PREFIX_RE.is_match(line) || NEW_ENTRY_RE.is_match(line)
+}
+
+/// Detect whether a line is a continuation of a previous multi-line log entry
+/// (e.g., stack trace frame, exception chain, indented content).
+/// Returns true if the line should be merged with the preceding entry.
+pub fn is_continuation_line(line: &str) -> bool {
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+
+    // If it looks like a standalone new log entry, it's NOT a continuation
+    if looks_like_new_entry(trimmed) {
+        return false;
+    }
+
+    // Positive signals: indentation or known stack trace patterns
+    line.starts_with('\t')                           // Tab-indented (Java stack traces)
+        || line.starts_with("  ")                    // 2+ space indented
+        || trimmed.starts_with("at ")                // Java stack frame
+        || trimmed.starts_with("Caused by:")         // Java chained exception
+        || trimmed.starts_with("Suppressed:")        // Java suppressed exception
+        || trimmed.starts_with("... ")               // Java "... 42 more"
+        || trimmed.starts_with("Traceback")          // Python traceback header
+        || trimmed.starts_with("File \"")            // Python stack frame
+        || trimmed.starts_with("}")                  // Closing brace (multi-line JSON/object)
+        || trimmed.starts_with("]")                  // Closing bracket
+}
+
 fn infer_level(line: &str) -> LogLevel {
     let lower = line.to_lowercase();
     if lower.contains("error") || lower.contains("exception") || lower.contains("failed") {
@@ -181,5 +223,67 @@ mod tests {
         let line = "Application failed to start due to exception";
         let parsed = parse_log_line(line, "test");
         assert!(matches!(parsed.level, LogLevel::Error));
+    }
+
+    // ─── Continuation line detection tests ──────────────────────
+
+    #[test]
+    fn test_continuation_java_stack_frame() {
+        assert!(is_continuation_line("\tat com.example.Service.connect(Service.java:42)"));
+        assert!(is_continuation_line("  at com.example.App.main(App.java:10)"));
+        assert!(is_continuation_line("    at java.lang.Thread.run(Thread.java:750)"));
+    }
+
+    #[test]
+    fn test_continuation_java_caused_by() {
+        assert!(is_continuation_line("Caused by: java.net.ConnectException: Connection refused"));
+        assert!(is_continuation_line("Suppressed: java.io.IOException: Stream closed"));
+        assert!(is_continuation_line("... 42 more"));
+    }
+
+    #[test]
+    fn test_continuation_python_traceback() {
+        assert!(is_continuation_line("Traceback (most recent call last):"));
+        assert!(is_continuation_line("  File \"/app/main.py\", line 42, in connect"));
+    }
+
+    #[test]
+    fn test_continuation_indented_lines() {
+        assert!(is_continuation_line("    indented content"));
+        assert!(is_continuation_line("\ttab indented"));
+        assert!(is_continuation_line("  double space indent"));
+    }
+
+    #[test]
+    fn test_continuation_closing_braces() {
+        assert!(is_continuation_line("}"));
+        assert!(is_continuation_line("]"));
+        assert!(is_continuation_line("  }"));
+    }
+
+    #[test]
+    fn test_not_continuation_timestamp_line() {
+        assert!(!is_continuation_line("2024-01-15T14:23:01.123Z ERROR Connection refused"));
+        assert!(!is_continuation_line("2024-01-15 14:23:01 INFO Request processed"));
+    }
+
+    #[test]
+    fn test_not_continuation_level_line() {
+        assert!(!is_continuation_line("ERROR Something bad happened"));
+        assert!(!is_continuation_line("[WARN] Slow query detected"));
+        assert!(!is_continuation_line("INFO Health check passed"));
+    }
+
+    #[test]
+    fn test_not_continuation_empty_line() {
+        assert!(!is_continuation_line(""));
+        assert!(!is_continuation_line("   "));
+    }
+
+    #[test]
+    fn test_not_continuation_normal_message() {
+        // A non-indented, non-timestamped message that's also not a stack frame
+        // This is ambiguous — but since it doesn't have positive signals, it's NOT a continuation
+        assert!(!is_continuation_line("Connection pool: 184 active, 44 idle"));
     }
 }

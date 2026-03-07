@@ -38,10 +38,11 @@ var App = (function() {
       updateRateDisplay();
     });
 
-    // Analytics update
+    // Analytics update — filter by excluded sources
     State.on('analyticsChanged', function(snapshots) {
       if (State.state.currentView === 'analytics') {
-        Analytics.render(snapshots);
+        var filtered = filterSnapshotsByExcludedSources(snapshots);
+        Analytics.render(filtered);
       }
     });
 
@@ -71,10 +72,9 @@ var App = (function() {
       }
     });
 
-    // Sources changed → update source filter dropdown + sources bar
+    // Sources changed → update source chips in filter bar
     State.on('sourcesChanged', function(sources) {
-      updateSourceFilter(sources);
-      renderSourcesBar(sources);
+      renderSourceChips(sources);
     });
 
     // Total logs changed
@@ -134,10 +134,14 @@ var App = (function() {
       views[j].classList.toggle('active', views[j].id === 'view-' + view);
     }
 
-    // Show search bar for both search and stream views
+    // Show full search bar for search/stream, filter-only for analytics/queries
     var searchBar = document.getElementById('search-bar');
+    var searchInputWrap = searchBar ? searchBar.querySelector('.search-input-wrap') : null;
     if (searchBar) {
-      searchBar.style.display = (view === 'search' || view === 'stream') ? '' : 'none';
+      searchBar.style.display = ''; // always visible
+    }
+    if (searchInputWrap) {
+      searchInputWrap.style.display = (view === 'search' || view === 'stream') ? '' : 'none';
     }
 
     // Load data for the active view
@@ -164,31 +168,12 @@ var App = (function() {
     xhr.send();
   }
 
-  function updateSourceFilter(sources) {
-    var select = document.getElementById('source-filter');
-    if (!select) return;
+  // === Source Chips (in filter bar) ===
 
-    var current = select.value;
-    select.innerHTML = '<option value="">All Sources</option>';
-
-    if (Array.isArray(sources)) {
-      for (var i = 0; i < sources.length; i++) {
-        var s = typeof sources[i] === 'string' ? sources[i] : sources[i].name;
-        var opt = document.createElement('option');
-        opt.value = s;
-        opt.textContent = s;
-        if (s === current) opt.selected = true;
-        select.appendChild(opt);
-      }
-    }
-  }
-
-  // === Sources Bar (interactive source chips) ===
-
-  function renderSourcesBar(sources) {
-    var bar = document.getElementById('sources-bar');
-    var chips = document.getElementById('sources-chips');
-    if (!bar || !chips) return;
+  function renderSourceChips(sources) {
+    var bar = document.getElementById('source-filter-bar');
+    var container = document.getElementById('source-toggles');
+    if (!bar || !container) return;
 
     if (!sources || sources.length === 0) {
       bar.style.display = 'none';
@@ -200,34 +185,20 @@ var App = (function() {
     var html = '';
     for (var i = 0; i < sources.length; i++) {
       var s = typeof sources[i] === 'string' ? sources[i] : sources[i].name;
-      var count = typeof sources[i] === 'object' ? sources[i].log_count : 0;
       var color = Utils.sourceColor(s);
       var isExcluded = excludedSources.indexOf(s) >= 0;
-      var isActive = State.state.searchSource === s;
-      var chipClass = 'source-chip' + (isExcluded ? ' excluded' : '') + (isActive ? ' active' : '');
+      var chipClass = 'source-chip' + (isExcluded ? ' excluded' : '');
       var escapedName = Utils.escapeHtml(s).replace(/'/g, "\\'");
-      var health = containerHealth[s];
 
       html += '<span class="' + chipClass + '" style="color:' + color + ';" ';
-      html += 'onclick="App.toggleSource(\'' + escapedName + '\')" ';
-      html += 'oncontextmenu="event.preventDefault();App.excludeSource(\'' + escapedName + '\')" ';
-      html += 'title="Click: filter | Right-click: exclude">';
+      html += 'onclick="App.excludeSource(\'' + escapedName + '\')" ';
+      html += 'title="' + (isExcluded ? 'Click to include' : 'Click to exclude') + '">';
       html += '<span class="source-chip-dot" style="background:' + color + ';"></span>';
       html += Utils.escapeHtml(s);
-      if (count) {
-        html += '<span class="source-chip-count">' + Utils.formatNumber(count) + '</span>';
-      }
-      // Container health badges
-      if (health) {
-        if (health.restart_count > 0) {
-          html += '<span class="health-badge restart" title="Restart count: ' + health.restart_count + '">&#x21bb; ' + health.restart_count + '</span>';
-        }
-        html += '<span class="health-badge uptime" title="Uptime: ' + formatUptime(health.uptime_secs) + '">' + formatUptimeShort(health.uptime_secs) + '</span>';
-      }
       html += '</span>';
     }
 
-    chips.innerHTML = html;
+    container.innerHTML = html;
   }
 
   function formatUptime(secs) {
@@ -257,9 +228,9 @@ var App = (function() {
               containerHealth[data[i].name] = data[i];
             }
           }
-          // Re-render source chips with health badges
+          // Re-render source chips
           if (State.state.sources && State.state.sources.length > 0) {
-            renderSourcesBar(State.state.sources);
+            renderSourceChips(State.state.sources);
           }
         } catch (e) { console.error('Container health parse error:', e); }
       }
@@ -267,62 +238,25 @@ var App = (function() {
     xhr.send();
   }
 
-  function toggleSource(source) {
-    // If currently filtering by this source, clear the filter
-    if (State.state.searchSource === source) {
-      State.state.searchSource = '';
-      var select = document.getElementById('source-filter');
-      if (select) select.value = '';
-    } else {
-      State.state.searchSource = source;
-      var select2 = document.getElementById('source-filter');
-      if (select2) select2.value = source;
-    }
-    State.state.searchPage = 1;
-    Search.execute();
-    // Re-render source chips to update active state
-    renderSourcesBar(State.state.sources);
-  }
-
   function excludeSource(source) {
     var idx = excludedSources.indexOf(source);
     if (idx >= 0) {
-      // Re-include
       excludedSources.splice(idx, 1);
     } else {
-      // Exclude
       excludedSources.push(source);
     }
     localStorage.setItem('dla_excluded_sources', JSON.stringify(excludedSources));
-    renderSourcesBar(State.state.sources);
-
-    // Send container filter to backend
+    renderSourceChips(State.state.sources);
     sendContainerFilter();
 
-    // Re-execute search if active
+    // Re-execute search/analytics for current view
     if (State.state.currentView === 'search') {
+      State.state.searchPage = 1;
       Search.execute();
     }
-  }
-
-  function toggleAllSources() {
-    if (excludedSources.length > 0) {
-      // Re-include all
-      excludedSources = [];
-    } else {
-      // Exclude all (user would re-include the ones they want)
-      var sources = State.state.sources;
-      excludedSources = [];
-      for (var i = 0; i < sources.length; i++) {
-        var s = typeof sources[i] === 'string' ? sources[i] : sources[i].name;
-        excludedSources.push(s);
-      }
-    }
-    localStorage.setItem('dla_excluded_sources', JSON.stringify(excludedSources));
-    renderSourcesBar(State.state.sources);
-    sendContainerFilter();
-    if (State.state.currentView === 'search') {
-      Search.execute();
+    if (State.state.analytics && State.state.analytics.length > 0) {
+      var filtered = filterSnapshotsByExcludedSources(State.state.analytics);
+      Analytics.render(filtered);
     }
   }
 
@@ -350,6 +284,13 @@ var App = (function() {
     if (excludedSources.length === 0) return entries;
     return entries.filter(function(e) {
       return excludedSources.indexOf(e.source) < 0;
+    });
+  }
+
+  function filterSnapshotsByExcludedSources(snapshots) {
+    if (!snapshots || excludedSources.length === 0) return snapshots;
+    return snapshots.filter(function(s) {
+      return excludedSources.indexOf(s.source) < 0;
     });
   }
 
@@ -404,14 +345,17 @@ var App = (function() {
     }
   }
 
+  function getExcludedSources() {
+    return excludedSources.slice(); // return a copy
+  }
+
   return {
     init: init,
     switchView: switchView,
     fetchAnalytics: fetchAnalytics,
-    toggleSource: toggleSource,
     excludeSource: excludeSource,
-    toggleAllSources: toggleAllSources,
     isSourceExcluded: isSourceExcluded,
+    getExcludedSources: getExcludedSources,
     cycleTheme: cycleTheme,
   };
 })();

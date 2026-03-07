@@ -238,7 +238,62 @@ pub async fn run_docker_collector(
     }
 }
 
-/// Stream logs from a single Docker container, parse, and ingest
+/// Maximum continuation lines for Docker multi-line merging
+const MAX_CONTINUATION_LINES: usize = 50;
+
+/// Strip Docker-prepended timestamp from a log line to inspect the actual payload.
+/// Docker timestamp format: "2024-01-15T14:23:01.123456789Z actual log text"
+fn strip_docker_timestamp(line: &str) -> &str {
+    // Docker timestamps are ~30-35 chars: "2024-01-15T14:23:01.123456789Z "
+    if line.len() > 20 {
+        if let Some(pos) = line[..45.min(line.len())].find(' ') {
+            let prefix = &line[..pos];
+            // Verify it looks like a timestamp (starts with digit, contains 'T' or '-')
+            if prefix.starts_with(|c: char| c.is_ascii_digit()) && prefix.contains('-') {
+                return &line[pos + 1..];
+            }
+        }
+    }
+    line
+}
+
+/// Accumulator for multi-line log entries from Docker streams
+struct DockerPendingEntry {
+    first_line: String,
+    extra_lines: Vec<String>,
+    parsed: parser::ParsedLine,
+    container_name: String,
+    file_path: String,
+    timestamp: chrono::DateTime<Utc>,
+}
+
+impl DockerPendingEntry {
+    fn into_log_entry(self, now: chrono::DateTime<Utc>) -> LogEntry {
+        let line_count = 1 + self.extra_lines.len() as u32;
+        let mut full_message = self.parsed.message;
+        let mut full_raw = self.first_line;
+        for extra in &self.extra_lines {
+            full_message.push('\n');
+            full_message.push_str(extra);
+            full_raw.push('\n');
+            full_raw.push_str(extra);
+        }
+        LogEntry {
+            id: None,
+            timestamp: self.timestamp,
+            level: self.parsed.level,
+            source: self.container_name,
+            message: full_message,
+            raw_line: full_raw,
+            file_path: self.file_path,
+            ingested_at: now,
+            line_count,
+        }
+    }
+}
+
+/// Stream logs from a single Docker container, parse, and ingest.
+/// Merges continuation lines (stack traces, etc.) into the parent entry.
 async fn stream_container_logs(
     docker: Docker,
     container_id: String,
@@ -261,6 +316,7 @@ async fn stream_container_logs(
 
     let mut stream = docker.logs(&container_id, options);
     let mut batch: Vec<LogEntry> = Vec::new();
+    let mut pending: Option<DockerPendingEntry> = None;
     let mut last_flush = tokio::time::Instant::now();
     let flush_interval = Duration::from_millis(500);
 
@@ -276,18 +332,35 @@ async fn stream_container_logs(
                             continue;
                         }
 
-                        let parsed = parser::parse_log_line(&line, &container_name);
                         let now = Utc::now();
 
-                        batch.push(LogEntry {
-                            id: None,
-                            timestamp: parsed.timestamp.unwrap_or(now),
-                            level: parsed.level,
-                            source: container_name.clone(),
-                            message: parsed.message,
-                            raw_line: line,
+                        // Check if this is a continuation line (strip Docker timestamp first)
+                        let payload = strip_docker_timestamp(&line);
+                        if parser::is_continuation_line(payload) {
+                            if let Some(ref mut p) = pending {
+                                if p.extra_lines.len() < MAX_CONTINUATION_LINES {
+                                    p.extra_lines.push(line);
+                                }
+                                continue;
+                            }
+                            // No pending — treat as standalone
+                        }
+
+                        // New log entry — flush pending first
+                        if let Some(p) = pending.take() {
+                            batch.push(p.into_log_entry(now));
+                        }
+
+                        // Start new pending entry
+                        let parsed = parser::parse_log_line(&line, &container_name);
+                        let ts = parsed.timestamp.unwrap_or(now);
+                        pending = Some(DockerPendingEntry {
+                            first_line: line,
+                            extra_lines: Vec::new(),
+                            parsed,
+                            container_name: container_name.clone(),
                             file_path: file_path.clone(),
-                            ingested_at: now,
+                            timestamp: ts,
                         });
 
                         // Flush if batch is large enough
@@ -308,7 +381,11 @@ async fn stream_container_logs(
                 }
             }
             _ = tokio::time::sleep_until(last_flush + flush_interval) => {
-                // Time-based flush for low-volume containers
+                // Time-based flush: flush pending entry + batch
+                let now = Utc::now();
+                if let Some(p) = pending.take() {
+                    batch.push(p.into_log_entry(now));
+                }
                 if !batch.is_empty() {
                     let entries: Vec<LogEntry> = batch.drain(..).collect();
                     ingest_entries(entries, &db, &ws_clients, &state).await;
@@ -318,7 +395,11 @@ async fn stream_container_logs(
         }
     }
 
-    // Flush remaining entries
+    // Flush remaining pending entry + batch
+    let now = Utc::now();
+    if let Some(p) = pending.take() {
+        batch.push(p.into_log_entry(now));
+    }
     if !batch.is_empty() {
         let entries: Vec<LogEntry> = batch.drain(..).collect();
         ingest_entries(entries, &db, &ws_clients, &state).await;

@@ -10,8 +10,11 @@ var Search = (function() {
     var level = State.state.searchLevel;
     if (level) params.push('level=' + encodeURIComponent(level));
 
-    var source = State.state.searchSource;
-    if (source) params.push('source=' + encodeURIComponent(source));
+    // Send excluded sources as comma-separated list
+    var excluded = App.getExcludedSources ? App.getExcludedSources() : [];
+    if (excluded.length > 0) {
+      params.push('exclude_sources=' + encodeURIComponent(excluded.join(',')));
+    }
 
     var timeRange = State.state.searchTimeRange;
     if (timeRange) {
@@ -110,17 +113,19 @@ var Search = (function() {
     State.state.searchTimeRange = '1h';
     State.state.searchPage = 1;
 
-    // Reset UI dropdowns and input
+    // Reset UI input
     var searchInput = document.getElementById('search-input');
     if (searchInput) searchInput.value = '';
     var searchClear = document.getElementById('search-clear');
     if (searchClear) searchClear.style.display = 'none';
-    var levelFilter = document.getElementById('level-filter');
-    if (levelFilter) levelFilter.value = '';
-    var sourceFilter = document.getElementById('source-filter');
-    if (sourceFilter) sourceFilter.value = '';
     var timeFilter = document.getElementById('time-filter');
     if (timeFilter) timeFilter.value = '1h';
+
+    // Reset level toggle buttons to "All"
+    var levelBtns = document.querySelectorAll('.level-toggle-btn');
+    for (var i = 0; i < levelBtns.length; i++) {
+      levelBtns[i].classList.toggle('active', levelBtns[i].getAttribute('data-level') === '');
+    }
 
     // Clear any explore filter chip
     var chips = document.getElementById('filter-chips');

@@ -42,14 +42,44 @@ var Stream = (function() {
       source.textContent = entry.source || '';
       source.style.color = Utils.sourceColor(entry.source || '');
 
+      var fullMsg = entry.message || entry.raw_line || '';
+      var lineCount = entry.line_count || 1;
+      var firstLine = fullMsg.split('\n')[0];
+
       var message = document.createElement('span');
       message.className = 'sl-message';
-      message.textContent = entry.message || entry.raw_line || '';
+      message.textContent = firstLine;
+
+      // Add expand/collapse toggle for multi-line entries
+      if (lineCount > 1) {
+        var toggle = document.createElement('span');
+        toggle.className = 'stream-expand-btn';
+        toggle.textContent = '+' + (lineCount - 1) + ' lines';
+        toggle.addEventListener('click', (function(msgEl, full, first, tog) {
+          return function(e) {
+            e.stopPropagation();
+            if (msgEl.dataset.expanded === '1') {
+              msgEl.textContent = first;
+              tog.textContent = '+' + (lineCount - 1) + ' lines';
+              msgEl.dataset.expanded = '0';
+            } else {
+              msgEl.textContent = full;
+              tog.textContent = 'collapse';
+              msgEl.dataset.expanded = '1';
+            }
+            msgEl.parentNode.appendChild(tog);
+          };
+        })(message, fullMsg, firstLine, toggle));
+        message.after = toggle;
+      }
 
       line.appendChild(time);
       line.appendChild(level);
       line.appendChild(source);
       line.appendChild(message);
+      if (lineCount > 1 && message.after) {
+        line.appendChild(message.after);
+      }
 
       // Click to select
       (function(e) {

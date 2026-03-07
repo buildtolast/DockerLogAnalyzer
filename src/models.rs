@@ -15,6 +15,13 @@ pub struct LogEntry {
     pub raw_line: String,
     pub file_path: String,
     pub ingested_at: DateTime<Utc>,
+    /// Number of raw lines merged into this entry (1 = single line, >1 = multi-line/stack trace)
+    #[serde(default = "default_line_count")]
+    pub line_count: u32,
+}
+
+fn default_line_count() -> u32 {
+    1
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -123,6 +130,7 @@ pub struct SearchQuery {
     pub q: Option<String>,
     pub level: Option<String>,
     pub source: Option<String>,
+    pub exclude_sources: Option<String>,
     pub from: Option<String>,
     pub to: Option<String>,
     pub page: Option<u64>,

@@ -29,6 +29,10 @@ var Panel = (function() {
     html += '<span class="panel-field-value">' + Utils.escapeHtml(Utils.formatTimestampFull(entry.timestamp)) + '</span></div>';
     html += '<div class="panel-field"><span class="panel-field-label">File</span>';
     html += '<span class="panel-field-value">' + Utils.escapeHtml(entry.file_path || '') + '</span></div>';
+    if ((entry.line_count || 1) > 1) {
+      html += '<div class="panel-field"><span class="panel-field-label">Lines</span>';
+      html += '<span class="panel-field-value" style="font-family:var(--font-mono);">' + entry.line_count + ' lines merged (stack trace / multi-line)</span></div>';
+    }
     html += '</div>';
 
     // Message section

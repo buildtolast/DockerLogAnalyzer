@@ -147,6 +147,19 @@
   font-family: var(--font-mono);
 }
 
+/* Multi-line entry badge */
+.multiline-badge {
+  font-size: 9px;
+  color: var(--text-muted);
+  background: var(--bg-body);
+  padding: 1px 5px;
+  border-radius: 3px;
+  margin-left: 6px;
+  font-family: var(--font-mono);
+  vertical-align: middle;
+  border: 1px solid var(--border-light);
+}
+
 /* Suppressed pattern indicators in search results */
 #log-table tbody tr.suppressed-match { opacity: 0.6; }
 

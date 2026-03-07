@@ -49,17 +49,13 @@
     <div class="search-filters">
       <div id="filter-chips" class="filter-chips"></div>
       <div class="filter-controls">
-        <select id="level-filter" title="Filter by level">
-          <option value="">All Levels</option>
-          <option value="ERROR">ERROR</option>
-          <option value="WARN">WARN</option>
-          <option value="INFO">INFO</option>
-          <option value="DEBUG">DEBUG</option>
-          <option value="TRACE">TRACE</option>
-        </select>
-        <select id="source-filter" title="Filter by source">
-          <option value="">All Sources</option>
-        </select>
+        <div class="level-toggles">
+          <button class="level-toggle-btn active" data-level="">All</button>
+          <button class="level-toggle-btn" data-level="ERROR">Error</button>
+          <button class="level-toggle-btn" data-level="WARN">Warn</button>
+          <button class="level-toggle-btn" data-level="INFO">Info</button>
+          <button class="level-toggle-btn" data-level="DEBUG">Debug</button>
+        </div>
         <select id="time-filter" title="Time range">
           <option value="1h">Last 1 hour</option>
           <option value="6h">Last 6 hours</option>
@@ -70,15 +66,10 @@
         </select>
       </div>
     </div>
-  </div>
-
-  <!-- Sources Bar (interactive source chips) -->
-  <div id="sources-bar" class="sources-bar" style="display:none">
-    <div class="sources-bar-header">
-      <span class="sources-bar-label">Sources</span>
-      <button id="sources-toggle-all" class="sources-toggle-btn" onclick="App.toggleAllSources()" title="Toggle all sources">All</button>
+    <div id="source-filter-bar" class="source-filter-bar" style="display:none">
+      <span class="source-filter-label">Sources</span>
+      <div id="source-toggles" class="source-toggles"></div>
     </div>
-    <div id="sources-chips" class="sources-chips"></div>
   </div>
 
   <!-- Insights Bar (proactive log analysis suggestions) -->

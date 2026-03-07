@@ -105,6 +105,20 @@
   flex: 1;
 }
 
+/* Expand/collapse toggle for multi-line entries */
+.stream-expand-btn {
+  font-size: 9px;
+  color: var(--accent);
+  cursor: pointer;
+  margin-left: 4px;
+  font-family: var(--font-mono);
+  flex-shrink: 0;
+}
+
+.stream-expand-btn:hover {
+  text-decoration: underline;
+}
+
 /* Paused overlay */
 .stream-container.paused::after {
   content: 'PAUSED';

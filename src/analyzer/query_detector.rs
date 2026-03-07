@@ -51,6 +51,13 @@ static COLLECTION_OP_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?:collection[.:])?(\w+)\.(find|findOne|findOneAndUpdate|findOneAndDelete|insert|insertOne|insertMany|update|updateOne|updateMany|delete|deleteOne|deleteMany|aggregate|countDocuments|distinct|bulkWrite|replaceOne|save|create|remove)\s*\(").unwrap()
 });
 
+// Spring Data MongoTemplate: "find using query: {...} in collection: users"
+// Also: "Calling update using query: {...} in collection: users"
+// Also: "Executing aggregation: [...] in collection users"
+static MONGO_TEMPLATE_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)(?:(find|insert|update|delete|remove|count|aggregate|distinct)\s+using\s+query|Calling\s+(find|insert|update|delete|remove|count)\w*|Executing\s+(find|aggregation|count|distinct)\w*).*?(?:in\s+collection|on\s+collection)[:\s]+(\w+)"#).unwrap()
+});
+
 // Duration extraction: 45ms, 1234.5ms, 2675 ms, took 150ms, "millis": 250, (45ms), in 45ms
 static DURATION_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?:took\s+|[:(]\s*|in\s+|"millis"\s*:\s*)(\d+(?:\.\d+)?)\s*(?:ms)?"#).unwrap()
@@ -72,7 +79,7 @@ fn normalize_operation(op: &str) -> String {
         "delete" | "deleteone" | "deletemany" | "remove" | "findoneanddelete2" => {
             "delete".to_string()
         }
-        "aggregate" => "aggregate".to_string(),
+        "aggregate" | "aggregation" => "aggregate".to_string(),
         "count" | "countdocuments" | "estimateddocumentcount" => "count".to_string(),
         "distinct" => "distinct".to_string(),
         "bulkwrite" => "bulkWrite".to_string(),
@@ -161,6 +168,26 @@ pub fn detect_query(message: &str) -> Option<QueryInfo> {
         return Some(QueryInfo {
             operation,
             collection_name: coll_str.to_string(),
+            duration_ms: duration,
+            query_text: message.to_string(),
+        });
+    }
+
+    // Try Spring Data MongoTemplate: "find using query: {...} in collection: users"
+    if let Some(caps) = MONGO_TEMPLATE_RE.captures(message) {
+        // Collection is in group 4 (last group)
+        let collection = caps.get(4)?.as_str().to_string();
+        // Operation is in group 1, 2, or 3 depending on which alternative matched
+        let op_str = caps.get(1)
+            .or_else(|| caps.get(2))
+            .or_else(|| caps.get(3))
+            .map(|m| m.as_str())
+            .unwrap_or("find");
+        let operation = normalize_operation(op_str);
+        let duration = extract_duration(message);
+        return Some(QueryInfo {
+            operation,
+            collection_name: collection,
             duration_ms: duration,
             query_text: message.to_string(),
         });
@@ -397,5 +424,37 @@ mod tests {
     fn test_no_detect_false_positive() {
         let msg = "console.log('test message')";
         assert!(detect_query(msg).is_none());
+    }
+
+    #[test]
+    fn test_detect_mongotemplate_find() {
+        let msg = r#"find using query: { "email" : "test@example.com" } fields: Document{{}} for class: class com.example.User in collection: users"#;
+        let q = detect_query(msg).unwrap();
+        assert_eq!(q.operation, "find");
+        assert_eq!(q.collection_name, "users");
+    }
+
+    #[test]
+    fn test_detect_mongotemplate_update() {
+        let msg = r#"Calling update using query: { "status" : "active" } and update: { "$set" : { "status" : "inactive" } } in collection: orders"#;
+        let q = detect_query(msg).unwrap();
+        assert_eq!(q.operation, "update");
+        assert_eq!(q.collection_name, "orders");
+    }
+
+    #[test]
+    fn test_detect_mongotemplate_aggregate() {
+        let msg = "Executing aggregation: [{ $match: { active: true } }] in collection users";
+        let q = detect_query(msg).unwrap();
+        assert_eq!(q.operation, "aggregate");
+        assert_eq!(q.collection_name, "users");
+    }
+
+    #[test]
+    fn test_detect_mongotemplate_count() {
+        let msg = r#"count using query: { "type" : "premium" } in collection: subscriptions"#;
+        let q = detect_query(msg).unwrap();
+        assert_eq!(q.operation, "count");
+        assert_eq!(q.collection_name, "subscriptions");
     }
 }

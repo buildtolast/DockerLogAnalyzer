@@ -16,6 +16,7 @@ fn log_entry_to_doc(entry: &LogEntry) -> Document {
         "raw_line": &entry.raw_line,
         "file_path": &entry.file_path,
         "ingested_at": bson::DateTime::from_chrono(entry.ingested_at),
+        "line_count": entry.line_count as i32,
     }
 }
 
@@ -30,6 +31,7 @@ fn doc_to_log_entry(doc: &Document) -> Option<LogEntry> {
         raw_line: doc.get_str("raw_line").unwrap_or("").to_string(),
         file_path: doc.get_str("file_path").unwrap_or("").to_string(),
         ingested_at: doc.get_datetime("ingested_at").ok()?.to_chrono(),
+        line_count: doc.get_i32("line_count").unwrap_or(1) as u32,
     })
 }
 
@@ -128,10 +130,20 @@ pub async fn search_logs(db: &Database, query: &SearchQuery) -> Result<SearchRes
         }
     }
 
-    // Source filter
+    // Source filter (single include)
     if let Some(ref source) = query.source {
         if !source.is_empty() {
             filter.insert("source", source);
+        }
+    }
+
+    // Exclude sources filter (comma-separated list)
+    if let Some(ref exclude) = query.exclude_sources {
+        if !exclude.is_empty() {
+            let excluded: Vec<&str> = exclude.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
+            if !excluded.is_empty() {
+                filter.insert("source", doc! { "$nin": excluded });
+            }
         }
     }
 

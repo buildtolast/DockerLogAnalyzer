@@ -42,19 +42,16 @@
       });
     }
 
-    // Level filter
-    var levelFilter = document.getElementById('level-filter');
-    if (levelFilter) {
-      levelFilter.addEventListener('change', function() {
-        Search.setLevel(this.value);
-      });
-    }
-
-    // Source filter
-    var sourceFilter = document.getElementById('source-filter');
-    if (sourceFilter) {
-      sourceFilter.addEventListener('change', function() {
-        Search.setSource(this.value);
+    // Level toggle buttons
+    var levelBtns = document.querySelectorAll('.level-toggle-btn');
+    for (var li = 0; li < levelBtns.length; li++) {
+      levelBtns[li].addEventListener('click', function() {
+        // Update active state
+        var allBtns = document.querySelectorAll('.level-toggle-btn');
+        for (var b = 0; b < allBtns.length; b++) {
+          allBtns[b].classList.toggle('active', allBtns[b] === this);
+        }
+        Search.setLevel(this.getAttribute('data-level'));
       });
     }
 

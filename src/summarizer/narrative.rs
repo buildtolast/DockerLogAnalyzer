@@ -413,6 +413,7 @@ mod tests {
             raw_line: message.to_string(),
             file_path: format!("/var/log/{}.log", source),
             ingested_at: Utc::now(),
+            line_count: 1,
         }
     }
 
