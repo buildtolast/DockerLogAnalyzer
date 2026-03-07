@@ -192,6 +192,7 @@ pub struct DashboardState {
     pub latest_analytics: HashMap<String, AnalyticsSnapshot>,
     pub total_logs: u64,
     pub last_updated: Option<DateTime<Utc>>,
+    pub container_health: HashMap<String, ContainerHealth>,
 }
 
 // ─── API Request/Response ────────────────────────────────────
@@ -232,6 +233,17 @@ pub struct Insight {
     pub suggested_query: Option<String>,
     /// Suggested level filter
     pub suggested_level: Option<String>,
+}
+
+// ─── Container Health ────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ContainerHealth {
+    pub name: String,
+    pub status: String,
+    pub restart_count: i64,
+    pub uptime_secs: i64,
+    pub started_at: Option<DateTime<Utc>>,
 }
 
 // ─── Container Filter (runtime-mutable) ─────────────────────

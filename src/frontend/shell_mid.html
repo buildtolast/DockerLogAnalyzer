@@ -132,6 +132,24 @@
     <!-- Analytics View -->
     <div id="view-analytics" class="view">
       <div id="analytics-cards" class="analytics-cards"></div>
+      <div id="analytics-timeline" class="analytics-timeline">
+        <div class="analytics-timeline-header">
+          <h3>Log Volume</h3>
+          <div class="timeline-range-buttons">
+            <button class="timeline-range-btn" data-hours="1" onclick="Analytics.setTimelineRange(1)">1h</button>
+            <button class="timeline-range-btn active" data-hours="6" onclick="Analytics.setTimelineRange(6)">6h</button>
+            <button class="timeline-range-btn" data-hours="24" onclick="Analytics.setTimelineRange(24)">24h</button>
+            <button class="timeline-range-btn" data-hours="168" onclick="Analytics.setTimelineRange(168)">7d</button>
+          </div>
+        </div>
+        <div id="timeline-chart" class="timeline-chart"></div>
+        <div class="timeline-legend">
+          <span class="timeline-legend-item"><span class="legend-dot" style="background:var(--level-error)"></span>Error</span>
+          <span class="timeline-legend-item"><span class="legend-dot" style="background:var(--level-warn)"></span>Warn</span>
+          <span class="timeline-legend-item"><span class="legend-dot" style="background:var(--level-info)"></span>Info</span>
+          <span class="timeline-legend-item"><span class="legend-dot" style="background:var(--level-debug)"></span>Debug</span>
+        </div>
+      </div>
       <div id="analytics-patterns" class="analytics-patterns">
         <h3>Top Error Patterns</h3>
         <div id="pattern-list"></div>

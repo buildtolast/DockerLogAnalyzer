@@ -13,7 +13,7 @@ use mongodb::Database;
 use crate::api::websocket;
 use crate::collector::parser;
 use crate::collector::{WsClients, SharedContainerFilter, passes_filter, ingest_entries};
-use crate::models::{LogEntry, WsMessage, DashboardState};
+use crate::models::{LogEntry, WsMessage, DashboardState, ContainerHealth};
 
 /// Tracks active per-container log streaming tasks
 struct ContainerTracker {
@@ -83,6 +83,52 @@ fn extract_log_line(output: &LogOutput) -> String {
     }
 }
 
+/// Inspect containers and collect health info (restart count, uptime, status)
+async fn collect_container_health(
+    docker: &Docker,
+    containers: &[(String, String)],
+) -> HashMap<String, ContainerHealth> {
+    let mut health = HashMap::new();
+    let now = Utc::now();
+
+    for (id, name) in containers {
+        match docker.inspect_container(id, None).await {
+            Ok(info) => {
+                // restart_count is on ContainerInspectResponse directly
+                let restart_count = info.restart_count.unwrap_or(0);
+
+                let (status, started_at, uptime_secs) =
+                    if let Some(ref state) = info.state {
+                        let status = state.status.as_ref()
+                            .map(|s| format!("{:?}", s).to_lowercase())
+                            .unwrap_or_else(|| "unknown".to_string());
+                        let started = state.started_at.as_ref().and_then(|s| {
+                            chrono::DateTime::parse_from_rfc3339(s).ok()
+                                .map(|dt| dt.with_timezone(&Utc))
+                        });
+                        let uptime = started.map(|s| (now - s).num_seconds().max(0)).unwrap_or(0);
+                        (status, started, uptime)
+                    } else {
+                        ("unknown".to_string(), None, 0)
+                    };
+
+                health.insert(name.clone(), ContainerHealth {
+                    name: name.clone(),
+                    status,
+                    restart_count,
+                    uptime_secs,
+                    started_at,
+                });
+            }
+            Err(e) => {
+                debug!("Failed to inspect container {}: {}", name, e);
+            }
+        }
+    }
+
+    health
+}
+
 /// Main Docker collector: auto-detects Docker, discovers containers, streams their logs
 pub async fn run_docker_collector(
     db: Database,
@@ -129,6 +175,13 @@ pub async fn run_docker_collector(
                 continue;
             }
         };
+
+        // Collect container health info and update shared state
+        let health = collect_container_health(&docker, &containers).await;
+        {
+            let mut dashboard = state.write().await;
+            dashboard.container_health = health;
+        }
 
         // Build set of desired container IDs
         let mut desired: HashMap<String, String> = HashMap::new();

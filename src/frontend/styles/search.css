@@ -218,6 +218,27 @@
   margin-left: 2px;
 }
 
+/* Container health badges */
+.health-badge {
+  font-size: 9px;
+  font-family: var(--font-mono);
+  padding: 0 4px;
+  border-radius: 3px;
+  margin-left: 2px;
+  line-height: 1.4;
+}
+
+.health-badge.uptime {
+  color: var(--text-muted);
+  background: var(--bg-body);
+}
+
+.health-badge.restart {
+  color: var(--level-warn);
+  background: var(--level-warn-bg);
+  font-weight: 600;
+}
+
 /* Explore filter chip */
 .explore-chip {
   display: inline-flex;

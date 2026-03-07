@@ -140,6 +140,15 @@ pub async fn get_containers(
     })))
 }
 
+/// GET /api/container-health — Container health info (restart count, uptime, status)
+pub async fn get_container_health(
+    state: web::Data<Arc<RwLock<DashboardState>>>,
+) -> Result<HttpResponse, DlaError> {
+    let dashboard = state.read().await;
+    let health: Vec<&crate::models::ContainerHealth> = dashboard.container_health.values().collect();
+    Ok(HttpResponse::Ok().json(health))
+}
+
 // Query struct for analytics history
 #[derive(Debug, serde::Deserialize)]
 pub struct AnalyticsHistoryQuery {

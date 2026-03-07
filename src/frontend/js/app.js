@@ -9,6 +9,9 @@ var App = (function() {
   // Source exclusion state
   var excludedSources = JSON.parse(localStorage.getItem('dla_excluded_sources') || '[]');
 
+  // Container health cache
+  var containerHealth = {};
+
   function init() {
     // View switching
     State.on('viewChanged', function(view) {
@@ -112,6 +115,10 @@ var App = (function() {
 
     // Initialize theme from localStorage
     initTheme();
+
+    // Fetch container health on startup and periodically
+    fetchContainerHealth();
+    setInterval(fetchContainerHealth, 10000); // every 10s
   }
 
   function switchView(view) {
@@ -197,6 +204,7 @@ var App = (function() {
       var isActive = State.state.searchSource === s;
       var chipClass = 'source-chip' + (isExcluded ? ' excluded' : '') + (isActive ? ' active' : '');
       var escapedName = Utils.escapeHtml(s).replace(/'/g, "\\'");
+      var health = containerHealth[s];
 
       html += '<span class="' + chipClass + '" style="color:' + color + ';" ';
       html += 'onclick="App.toggleSource(\'' + escapedName + '\')" ';
@@ -207,10 +215,54 @@ var App = (function() {
       if (count) {
         html += '<span class="source-chip-count">' + Utils.formatNumber(count) + '</span>';
       }
+      // Container health badges
+      if (health) {
+        if (health.restart_count > 0) {
+          html += '<span class="health-badge restart" title="Restart count: ' + health.restart_count + '">&#x21bb; ' + health.restart_count + '</span>';
+        }
+        html += '<span class="health-badge uptime" title="Uptime: ' + formatUptime(health.uptime_secs) + '">' + formatUptimeShort(health.uptime_secs) + '</span>';
+      }
       html += '</span>';
     }
 
     chips.innerHTML = html;
+  }
+
+  function formatUptime(secs) {
+    if (secs < 60) return secs + ' seconds';
+    if (secs < 3600) return Math.floor(secs / 60) + ' minutes';
+    if (secs < 86400) return Math.floor(secs / 3600) + 'h ' + Math.floor((secs % 3600) / 60) + 'm';
+    return Math.floor(secs / 86400) + 'd ' + Math.floor((secs % 86400) / 3600) + 'h';
+  }
+
+  function formatUptimeShort(secs) {
+    if (secs < 60) return secs + 's';
+    if (secs < 3600) return Math.floor(secs / 60) + 'm';
+    if (secs < 86400) return Math.floor(secs / 3600) + 'h';
+    return Math.floor(secs / 86400) + 'd';
+  }
+
+  function fetchContainerHealth() {
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', '/api/container-health', true);
+    xhr.onload = function() {
+      if (this.status === 200) {
+        try {
+          var data = JSON.parse(this.responseText);
+          containerHealth = {};
+          if (Array.isArray(data)) {
+            for (var i = 0; i < data.length; i++) {
+              containerHealth[data[i].name] = data[i];
+            }
+          }
+          // Re-render source chips with health badges
+          if (State.state.sources && State.state.sources.length > 0) {
+            renderSourcesBar(State.state.sources);
+          }
+        } catch (e) { console.error('Container health parse error:', e); }
+      }
+    };
+    xhr.send();
   }
 
   function toggleSource(source) {

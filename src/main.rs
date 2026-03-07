@@ -160,6 +160,7 @@ async fn main() -> std::io::Result<()> {
                     .route("/insights", web::get().to(api::routes::get_insights))
                     .route("/containers", web::get().to(api::routes::get_containers))
                     .route("/containers", web::post().to(api::routes::set_containers))
+                    .route("/container-health", web::get().to(api::routes::get_container_health))
             )
             .route("/ws", web::get().to(api::websocket::ws_handler))
             .default_service(web::get().to(frontend::serve_index))

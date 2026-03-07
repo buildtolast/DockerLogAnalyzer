@@ -143,6 +143,92 @@
 .pattern-level.warn  { background: var(--level-warn); }
 .pattern-level.info  { background: var(--level-info); }
 
+/* Timeline chart */
+.analytics-timeline {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+  margin-bottom: 16px;
+}
+
+.analytics-timeline-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.analytics-timeline-header h3 {
+  font-size: var(--font-size-md);
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.timeline-range-buttons {
+  display: flex;
+  gap: 2px;
+  background: var(--bg-body);
+  border-radius: var(--radius-sm);
+  padding: 2px;
+}
+
+.timeline-range-btn {
+  padding: 2px 10px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-family: var(--font-mono);
+  font-weight: 500;
+  border-radius: 3px;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.timeline-range-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.timeline-range-btn.active {
+  color: var(--text-primary);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-sm);
+}
+
+.timeline-chart {
+  min-height: 140px;
+}
+
+.timeline-chart svg {
+  display: block;
+}
+
+.timeline-legend {
+  display: flex;
+  gap: 16px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-light);
+}
+
+.timeline-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--font-size-xs);
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+}
+
+.legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
 /* Source breakdown */
 .source-bar-item {
   display: flex;
@@ -191,4 +277,19 @@
   width: 60px;
   text-align: right;
   flex-shrink: 0;
+}
+
+/* Suppressed indicator in source breakdown */
+.source-suppressed-badge {
+  font-size: 9px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  background: var(--bg-body);
+  border: 1px solid var(--border-light);
+  border-radius: 3px;
+  padding: 1px 5px;
+  flex-shrink: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
 }
