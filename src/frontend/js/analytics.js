@@ -1,5 +1,6 @@
 // === Analytics Dashboard Rendering ===
 var Analytics = (function() {
+  var cachedPatterns = []; // module-scoped for click handler access
 
   function renderCards(snapshots) {
     var container = document.getElementById('analytics-cards');
@@ -85,14 +86,17 @@ var Analytics = (function() {
     // Take top 10
     allPatterns = allPatterns.slice(0, 10);
 
+    // Store at module scope for click access
+    cachedPatterns = allPatterns;
+
     var html = '';
     for (var k = 0; k < allPatterns.length; k++) {
       var p = allPatterns[k];
       var lc = Utils.levelClass(p.level);
-      html += '<div class="pattern-item">';
+      html += '<div class="pattern-item" onclick="Analytics.selectPattern(' + k + ')">';
       html += '<span class="pattern-rank">' + (k + 1) + '.</span>';
       html += '<span class="pattern-level ' + lc + '"></span>';
-      html += '<span class="pattern-text">' + Utils.escapeHtml(Utils.truncate(p.pattern || p.example, 80)) + '</span>';
+      html += '<span class="pattern-text">' + Utils.escapeHtml(p.pattern || p.example) + '</span>';
       html += '<span class="pattern-count">&times; ' + Utils.formatNumber(p.count) + '</span>';
       html += '</div>';
     }
@@ -106,6 +110,9 @@ var Analytics = (function() {
       container.innerHTML = '<p style="color:var(--text-muted);font-size:var(--font-size-sm);">No sources found</p>';
       return;
     }
+
+    // Sort by error count descending
+    snapshots.sort(function(a, b) { return (b.error_count || 0) - (a.error_count || 0); });
 
     var maxErrors = 0;
     for (var i = 0; i < snapshots.length; i++) {
@@ -128,6 +135,38 @@ var Analytics = (function() {
     container.innerHTML = html;
   }
 
+  function selectPattern(index) {
+    if (index < 0 || index >= cachedPatterns.length) return;
+    var p = cachedPatterns[index];
+
+    // Extract a meaningful search keyword from the pattern
+    var searchText = p.example || p.pattern || '';
+
+    // Set search filters
+    State.state.searchQuery = searchText;
+    var searchInput = document.getElementById('search-input');
+    if (searchInput) searchInput.value = searchText;
+
+    if (p.level) {
+      State.state.searchLevel = p.level;
+      var levelFilter = document.getElementById('level-filter');
+      if (levelFilter) levelFilter.value = p.level;
+    }
+
+    State.state.searchTimeRange = '1h';
+    var timeFilter = document.getElementById('time-filter');
+    if (timeFilter) timeFilter.value = '1h';
+
+    State.state.searchPage = 1;
+
+    // Switch to search view and execute
+    State.setView('search');
+    Search.execute();
+
+    // Show pattern detail in the panel
+    Panel.renderPattern(p);
+  }
+
   function render(snapshots) {
     renderCards(snapshots);
     renderPatterns(snapshots);
@@ -139,5 +178,6 @@ var Analytics = (function() {
     renderCards: renderCards,
     renderPatterns: renderPatterns,
     renderSourceBreakdown: renderSourceBreakdown,
+    selectPattern: selectPattern,
   };
 })();

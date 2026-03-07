@@ -107,7 +107,25 @@ var Search = (function() {
     State.state.searchQuery = '';
     State.state.searchLevel = '';
     State.state.searchSource = '';
+    State.state.searchTimeRange = '1h';
     State.state.searchPage = 1;
+
+    // Reset UI dropdowns and input
+    var searchInput = document.getElementById('search-input');
+    if (searchInput) searchInput.value = '';
+    var searchClear = document.getElementById('search-clear');
+    if (searchClear) searchClear.style.display = 'none';
+    var levelFilter = document.getElementById('level-filter');
+    if (levelFilter) levelFilter.value = '';
+    var sourceFilter = document.getElementById('source-filter');
+    if (sourceFilter) sourceFilter.value = '';
+    var timeFilter = document.getElementById('time-filter');
+    if (timeFilter) timeFilter.value = '1h';
+
+    // Clear any explore filter chip
+    var chips = document.getElementById('filter-chips');
+    if (chips) chips.innerHTML = '';
+
     execute();
   }
 

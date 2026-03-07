@@ -4,6 +4,7 @@ var Insights = (function() {
   var refreshTimer = null;
   var lastInsights = [];
   var suppressedExpanded = false;
+  var exploredTitle = null; // tracks the currently explored insight title
 
   function init() {
     container = document.getElementById('insights-bar');
@@ -172,6 +173,12 @@ var Insights = (function() {
     });
 
     State.setSuppressed(suppressed);
+
+    // If suppressing the currently explored insight, clear explore filters
+    if (exploredTitle && exploredTitle === title) {
+      exploredTitle = null;
+      Search.clear();
+    }
     // render() will be called via the suppressedChanged event
   }
 
@@ -193,6 +200,9 @@ var Insights = (function() {
   function explore(index) {
     if (index < 0 || index >= lastInsights.length) return;
     var ins = lastInsights[index];
+
+    // Track the explored insight
+    exploredTitle = ins.title;
 
     // Set search filters based on the insight
     if (ins.suggested_query) {
@@ -223,9 +233,21 @@ var Insights = (function() {
 
     State.state.searchPage = 1;
 
+    // Show a dismissible filter chip in search bar
+    var chips = document.getElementById('filter-chips');
+    if (chips) {
+      var shortTitle = ins.title.length > 40 ? ins.title.substring(0, 40) + '...' : ins.title;
+      chips.innerHTML = '<span class="explore-chip" onclick="Insights.clearExplore()" title="Click to clear explore filter">&times; ' + Utils.escapeHtml(shortTitle) + '</span>';
+    }
+
     // Switch to search view and execute
     State.setView('search');
     Search.execute();
+  }
+
+  function clearExplore() {
+    exploredTitle = null;
+    Search.clear();
   }
 
   function summarize(index) {
@@ -344,6 +366,7 @@ var Insights = (function() {
     unsuppress: unsuppress,
     toggleSuppressedList: toggleSuppressedList,
     showSummaryOverlay: showSummaryOverlay,
+    clearExplore: clearExplore,
     closeOverlay: closeOverlay,
   };
 })();

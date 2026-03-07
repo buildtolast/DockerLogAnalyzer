@@ -229,11 +229,62 @@ var Panel = (function() {
     });
   }
 
+  function renderPattern(pattern) {
+    var panel = document.getElementById('panel');
+    var content = document.getElementById('panel-content');
+    var title = document.getElementById('panel-title');
+
+    if (!pattern) {
+      panel.style.display = 'none';
+      return;
+    }
+
+    panel.style.display = 'flex';
+    panel.style.width = State.state.panelWidth + 'px';
+    if (title) title.textContent = 'Pattern Detail';
+
+    var lc = Utils.levelClass(pattern.level);
+
+    var html = '';
+
+    // Pattern info
+    html += '<div class="panel-section">';
+    html += '<div class="panel-section-title">Error Pattern</div>';
+    html += '<div class="panel-field"><span class="panel-field-label">Level</span>';
+    html += '<span class="panel-field-value"><span class="level-badge ' + lc + '">' + Utils.escapeHtml(pattern.level || 'UNKNOWN') + '</span></span></div>';
+    html += '<div class="panel-field"><span class="panel-field-label">Occurrences</span>';
+    html += '<span class="panel-field-value" style="font-family:var(--font-mono);font-weight:600;">' + Utils.formatNumber(pattern.count) + '</span></div>';
+    html += '</div>';
+
+    // Full pattern text
+    html += '<div class="panel-section">';
+    html += '<div class="panel-section-title">Pattern</div>';
+    html += '<div class="panel-message" style="user-select:text;cursor:text;">' + Utils.escapeHtml(pattern.pattern || '') + '</div>';
+    html += '</div>';
+
+    // Example message
+    if (pattern.example) {
+      html += '<div class="panel-section">';
+      html += '<div class="panel-section-title">Example</div>';
+      html += '<div class="panel-message" style="user-select:text;cursor:text;">' + Utils.escapeHtml(pattern.example) + '</div>';
+      html += '</div>';
+    }
+
+    // Action buttons
+    html += '<div class="panel-section">';
+    var escapedExample = Utils.escapeHtml(pattern.example || pattern.pattern || '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+    html += '<button class="panel-summary-btn" onclick="State.state.searchQuery=\'' + escapedExample + '\';document.getElementById(\'search-input\').value=\'' + escapedExample + '\';State.setView(\'search\');Search.execute();">&#128269; Search for this pattern</button>';
+    html += '</div>';
+
+    content.innerHTML = html;
+  }
+
   return {
     render: render,
     close: close,
     requestSummary: requestSummary,
     navigateToLog: navigateToLog,
     initResize: initResize,
+    renderPattern: renderPattern,
   };
 })();

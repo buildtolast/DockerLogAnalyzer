@@ -121,3 +121,24 @@
 .filter-controls select:focus {
   border-color: var(--accent);
 }
+
+/* Explore filter chip */
+.explore-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px;
+  border-radius: 12px;
+  font-size: var(--font-size-xs);
+  font-family: var(--font-mono);
+  cursor: pointer;
+  border: 1px solid var(--accent);
+  background: var(--accent-muted);
+  color: var(--accent);
+  transition: all var(--transition-fast);
+}
+
+.explore-chip:hover {
+  background: var(--accent);
+  color: var(--text-inverse);
+}
