@@ -168,6 +168,13 @@ var App = (function() {
     xhr.send();
   }
 
+  function forceRefreshAnalytics() {
+    State.resetAnalyticsCache();
+    fetchAnalytics();
+    // Also refresh timeline
+    Analytics.fetchAndRenderTimeline();
+  }
+
   // === Source Chips (in filter bar) ===
 
   function renderSourceChips(sources) {
@@ -357,5 +364,6 @@ var App = (function() {
     isSourceExcluded: isSourceExcluded,
     getExcludedSources: getExcludedSources,
     cycleTheme: cycleTheme,
+    forceRefreshAnalytics: forceRefreshAnalytics,
   };
 })();

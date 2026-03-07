@@ -196,6 +196,15 @@ var State = (function() {
     emit('suppressedChanged', list);
   }
 
+  function resetAnalyticsCache() {
+    if (analyticsThrottleTimer) {
+      clearTimeout(analyticsThrottleTimer);
+      analyticsThrottleTimer = null;
+    }
+    pendingAnalytics = null;
+    state.analytics = []; // clear so fingerprint check won't skip next update
+  }
+
   return {
     state: state,
     on: on,
@@ -216,5 +225,6 @@ var State = (function() {
     setAiAvailable: setAiAvailable,
     setContainers: setContainers,
     setSuppressed: setSuppressed,
+    resetAnalyticsCache: resetAnalyticsCache,
   };
 })();

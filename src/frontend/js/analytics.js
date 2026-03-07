@@ -648,6 +648,12 @@ var Analytics = (function() {
     renderPatterns(snapshots);
     renderSourceBreakdown(snapshots);
     fetchAndRenderTimeline();
+    // Update "last refreshed" timestamp
+    var updatedEl = document.getElementById('analytics-updated');
+    if (updatedEl) {
+      var now = new Date();
+      updatedEl.textContent = 'Updated ' + now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    }
   }
 
   return {

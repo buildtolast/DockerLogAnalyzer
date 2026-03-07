@@ -126,6 +126,10 @@
 
     <!-- Analytics View -->
     <div id="view-analytics" class="view">
+      <div class="analytics-view-header">
+        <span id="analytics-updated" class="analytics-updated-text"></span>
+        <button class="analytics-refresh-btn" onclick="App.forceRefreshAnalytics()" title="Force refresh analytics data">&#x21bb; Refresh</button>
+      </div>
       <div id="analytics-cards" class="analytics-cards"></div>
       <div id="analytics-timeline" class="analytics-timeline">
         <div class="analytics-timeline-header">

@@ -207,29 +207,41 @@ var Logs = (function() {
   var summaryRequest = null;
   var lastSummaryKey = '';
 
+  // Duration slider: 5 min to 6 hours in discrete steps
+  var DURATION_STEPS = [5, 10, 15, 30, 45, 60, 90, 120, 180, 240, 360];
+  var summaryDurationIdx = 5; // default: 60 min (1h)
+
+  function formatDuration(minutes) {
+    if (minutes < 60) return minutes + ' min';
+    var h = Math.floor(minutes / 60);
+    var m = minutes % 60;
+    if (m === 0) return h + 'h';
+    return h + 'h ' + m + 'm';
+  }
+
   function fetchSummary() {
     var summaryEl = document.getElementById('search-summary');
     if (!summaryEl) return;
 
-    // Build a cache key from current search params + suppression count
+    // Build a cache key from current search params + duration + suppression count
     var sq = State.state.searchQuery || '';
-    var timeRange = State.state.searchTimeRange || '1h';
+    var durationMins = DURATION_STEPS[summaryDurationIdx] || 60;
     var suppressed = State.state.suppressed || [];
     // Include suppression fingerprint so summary re-fetches when patterns change
     var supFingerprint = suppressed.length;
     for (var si = 0; si < suppressed.length; si++) {
       supFingerprint += (suppressed[si].key || '').length;
     }
-    var cacheKey = sq + '|' + timeRange + '|S' + supFingerprint;
+    var cacheKey = sq + '|D' + durationMins + '|S' + supFingerprint;
     if (cacheKey === lastSummaryKey) return; // already showing this summary
     lastSummaryKey = cacheKey;
 
     // Abort previous
     if (summaryRequest) { summaryRequest.abort(); summaryRequest = null; }
 
-    // Compute time window — use the search tab's selected range
+    // Compute time window from slider duration
     var now = new Date();
-    var from = Utils.timeRangeToDate(timeRange) || new Date(now.getTime() - 3600000);
+    var from = new Date(now.getTime() - durationMins * 60000);
 
     var payload = {
       from: from.toISOString(),
@@ -248,7 +260,7 @@ var Logs = (function() {
       payload.suppressed_patterns = suppressedPatterns;
     }
 
-    summaryEl.style.display = 'block';
+    summaryEl.style.display = 'flex';
     summaryEl.innerHTML = '<span class="search-summary-loading">Generating summary\u2026</span>';
 
     summaryRequest = new XMLHttpRequest();
@@ -278,15 +290,40 @@ var Logs = (function() {
     var text = result.summary_text || '';
     if (!text) { el.style.display = 'none'; return; }
 
+    var durationMins = DURATION_STEPS[summaryDurationIdx] || 60;
+
+    // Header row with label, slider, and close button
+    var html = '<div class="search-summary-header">';
+    html += '<span class="search-summary-label">Summary</span>';
+    html += '<div class="search-summary-slider-wrap">';
+    html += '<span class="search-summary-range-label">5m</span>';
+    html += '<input type="range" class="search-summary-slider" min="0" max="' + (DURATION_STEPS.length - 1) + '" value="' + summaryDurationIdx + '" oninput="Logs.setSummaryDuration(this.value)">';
+    html += '<span class="search-summary-range-label">6h</span>';
+    html += '<span class="search-summary-duration">' + formatDuration(durationMins) + '</span>';
+    html += '</div>';
+    html += '<button class="search-summary-close" onclick="Logs.closeSummary()" title="Dismiss">&times;</button>';
+    html += '</div>';
+
+    // Summary paragraphs
     var paragraphs = text.split('\n\n');
-    var html = '<div class="search-summary-content">';
+    html += '<div class="search-summary-content">';
     for (var i = 0; i < paragraphs.length; i++) {
       html += '<p>' + Utils.escapeHtml(paragraphs[i]) + '</p>';
     }
     html += '</div>';
-    html += '<button class="search-summary-close" onclick="Logs.closeSummary()" title="Dismiss">&times;</button>';
+
     el.innerHTML = html;
     el.style.display = 'flex';
+  }
+
+  function setSummaryDuration(idx) {
+    summaryDurationIdx = parseInt(idx, 10);
+    // Update the label immediately
+    var label = document.querySelector('.search-summary-duration');
+    if (label) label.textContent = formatDuration(DURATION_STEPS[summaryDurationIdx] || 60);
+    // Force re-fetch with new duration
+    lastSummaryKey = '';
+    fetchSummary();
   }
 
   function closeSummary() {
@@ -297,5 +334,6 @@ var Logs = (function() {
   return {
     renderTable: renderTable,
     closeSummary: closeSummary,
+    setSummaryDuration: setSummaryDuration,
   };
 })();
