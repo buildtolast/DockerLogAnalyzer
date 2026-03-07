@@ -76,6 +76,14 @@ async fn ensure_indexes(db: &Database) -> Result<(), mongodb::error::Error> {
             .build()
     ).await?;
 
+    // Normalized pattern grouping: covers $match source + level + normalized_pattern exists,
+    // then $group by normalized_pattern
+    log_entries.create_index(
+        IndexModel::builder()
+            .keys(doc! { "source": 1, "level": 1, "normalized_pattern": 1 })
+            .build()
+    ).await?;
+
     // Text index on message for full-text search
     log_entries.create_index(
         IndexModel::builder()

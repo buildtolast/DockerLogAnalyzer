@@ -72,20 +72,17 @@ var Logs = (function() {
 
     for (var i = 0; i < results.entries.length; i++) {
       var entry = results.entries[i];
-      var suppressed = isEntrySuppressed(entry);
 
-      if (suppressed) {
+      // Skip suppressed entries entirely
+      if (isEntrySuppressed(entry)) {
         suppressedCount++;
+        continue;
       }
 
       var tr = document.createElement('tr');
       var lc = Utils.levelClass(entry.level);
       tr.className = 'level-' + lc;
       tr.setAttribute('data-idx', i);
-
-      if (suppressed) {
-        tr.classList.add('suppressed-match');
-      }
 
       if (State.state.selectedLog && State.state.selectedLog._id === entry._id) {
         tr.classList.add('selected');
@@ -126,25 +123,18 @@ var Logs = (function() {
         mlBadge.textContent = '+' + (lineCount - 1) + ' lines';
         tdMsg.appendChild(mlBadge);
       }
-      if (suppressed) {
-        var suppressedBadge = document.createElement('span');
-        suppressedBadge.className = 'suppressed-badge';
-        suppressedBadge.textContent = 'suppressed';
-        tdMsg.appendChild(suppressedBadge);
-      } else {
-        // Suppress button on non-suppressed entries
-        var suppressBtn = document.createElement('button');
-        suppressBtn.className = 'log-suppress-btn';
-        suppressBtn.textContent = '\u00d7';
-        suppressBtn.title = 'Suppress similar patterns';
-        (function(e) {
-          suppressBtn.addEventListener('click', function(ev) {
-            ev.stopPropagation();
-            suppressEntry(e);
-          });
-        })(entry);
-        tdMsg.appendChild(suppressBtn);
-      }
+      // Suppress button on each entry
+      var suppressBtn = document.createElement('button');
+      suppressBtn.className = 'log-suppress-btn';
+      suppressBtn.textContent = '\u00d7';
+      suppressBtn.title = 'Suppress similar patterns';
+      (function(e) {
+        suppressBtn.addEventListener('click', function(ev) {
+          ev.stopPropagation();
+          suppressEntry(e);
+        });
+      })(entry);
+      tdMsg.appendChild(suppressBtn);
       tr.appendChild(tdMsg);
 
       // Click handler
@@ -176,7 +166,7 @@ var Logs = (function() {
 
     var countText = Utils.formatNumber(results.total) + ' results';
     if (suppressedCount > 0) {
-      countText += ' (' + suppressedCount + ' suppressed)';
+      countText += ' (' + suppressedCount + ' hidden)';
     }
     resultCount.textContent = countText;
   }
