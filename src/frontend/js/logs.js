@@ -159,6 +159,9 @@ var Logs = (function() {
     if (results.page === 1 && results.total > 0) {
       fetchSummary();
     }
+
+    // Update summary severity color (reflects suppression changes)
+    applySummarySeverity();
   }
 
   function updatePagination(results, suppressedCount) {
@@ -201,6 +204,34 @@ var Logs = (function() {
       suppressed_at: new Date().toISOString(),
     });
     State.setSuppressed(suppressed);
+  }
+
+  // ─── Summary severity (drives background color) ─────────
+  function computeSummarySeverity() {
+    var results = State.state.searchResults;
+    if (!results || !results.entries) return 'healthy';
+
+    var errorCount = 0;
+    var warnCount = 0;
+
+    for (var i = 0; i < results.entries.length; i++) {
+      var entry = results.entries[i];
+      if (isEntrySuppressed(entry)) continue;
+      var level = (entry.level || '').toUpperCase();
+      if (level === 'ERROR' || level === 'FATAL') errorCount++;
+      else if (level === 'WARN' || level === 'WARNING') warnCount++;
+    }
+
+    if (errorCount > 0) return 'error';
+    if (warnCount > 0) return 'warning';
+    return 'healthy';
+  }
+
+  function applySummarySeverity() {
+    var el = document.getElementById('search-summary');
+    if (!el || el.style.display === 'none') return;
+    var severity = computeSummarySeverity();
+    el.className = 'search-summary summary-' + severity;
   }
 
   // ─── Inline summary ───────────────────────────────────────
@@ -314,16 +345,23 @@ var Logs = (function() {
 
     el.innerHTML = html;
     el.style.display = 'flex';
+    applySummarySeverity();
   }
+
+  var summarySliderTimer = null;
 
   function setSummaryDuration(idx) {
     summaryDurationIdx = parseInt(idx, 10);
-    // Update the label immediately
+    // Update the label immediately for fluid feedback
     var label = document.querySelector('.search-summary-duration');
     if (label) label.textContent = formatDuration(DURATION_STEPS[summaryDurationIdx] || 60);
-    // Force re-fetch with new duration
-    lastSummaryKey = '';
-    fetchSummary();
+    // Debounce the API call — only fetch after user stops sliding for 400ms
+    if (summarySliderTimer) clearTimeout(summarySliderTimer);
+    summarySliderTimer = setTimeout(function() {
+      summarySliderTimer = null;
+      lastSummaryKey = '';
+      fetchSummary();
+    }, 400);
   }
 
   function closeSummary() {
