@@ -1,6 +1,30 @@
 // === Log Table Rendering ===
 var Logs = (function() {
 
+  // Check if an entry matches any suppressed pattern
+  function isEntrySuppressed(entry) {
+    var suppressed = State.state.suppressed;
+    for (var s = 0; s < suppressed.length; s++) {
+      var supTitle = suppressed[s].title;
+      // Match "Repeated error: <msg>" patterns against entry message
+      if (supTitle.indexOf('Repeated error: ') === 0) {
+        var supMsg = supTitle.substring(16); // after "Repeated error: "
+        var entryMsg = entry.message || entry.raw_line || '';
+        if (entryMsg.indexOf(supMsg.substring(0, Math.min(supMsg.length, 40))) === 0) {
+          return true;
+        }
+      }
+      // Match source-based suppressions
+      if (supTitle.indexOf('High error rate in ') === 0 || supTitle.indexOf('Anomaly detected in ') === 0) {
+        var supSource = supTitle.replace('High error rate in ', '').replace('Anomaly detected in ', '');
+        if (entry.source === supSource && (entry.level === 'ERROR' || entry.level === 'WARN')) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   function renderTable(results) {
     var tbody = document.getElementById('log-table-body');
     var emptyState = document.getElementById('empty-state');
@@ -18,9 +42,17 @@ var Logs = (function() {
 
     // Build rows using DocumentFragment for flicker-free rendering
     var frag = document.createDocumentFragment();
+    var hiddenCount = 0;
 
     for (var i = 0; i < results.entries.length; i++) {
       var entry = results.entries[i];
+
+      // Skip suppressed entries entirely
+      if (isEntrySuppressed(entry)) {
+        hiddenCount++;
+        continue;
+      }
+
       var tr = document.createElement('tr');
       var lc = Utils.levelClass(entry.level);
       tr.className = 'level-' + lc;
@@ -55,41 +87,7 @@ var Logs = (function() {
       // Message
       var tdMsg = document.createElement('td');
       tdMsg.className = 'col-message';
-      var msgText = Utils.truncate(entry.message || entry.raw_line || '', 200);
-      tdMsg.textContent = msgText;
-
-      // Check if this entry matches any suppressed pattern
-      var suppressed = State.state.suppressed;
-      var isSuppressed = false;
-      for (var s = 0; s < suppressed.length; s++) {
-        var supTitle = suppressed[s].title;
-        // Match "Repeated error: <msg>" patterns against entry message
-        if (supTitle.indexOf('Repeated error: ') === 0) {
-          var supMsg = supTitle.substring(16); // after "Repeated error: "
-          var entryMsg = entry.message || entry.raw_line || '';
-          if (entryMsg.indexOf(supMsg.substring(0, Math.min(supMsg.length, 40))) === 0) {
-            isSuppressed = true;
-            break;
-          }
-        }
-        // Match source-based suppressions
-        if (supTitle.indexOf('High error rate in ') === 0 || supTitle.indexOf('Anomaly detected in ') === 0) {
-          var supSource = supTitle.replace('High error rate in ', '').replace('Anomaly detected in ', '');
-          if (entry.source === supSource && (entry.level === 'ERROR' || entry.level === 'WARN')) {
-            isSuppressed = true;
-            break;
-          }
-        }
-      }
-
-      if (isSuppressed) {
-        tr.classList.add('suppressed-match');
-        var badge = document.createElement('span');
-        badge.className = 'suppressed-badge';
-        badge.textContent = 'suppressed';
-        tdMsg.appendChild(badge);
-      }
-
+      tdMsg.textContent = Utils.truncate(entry.message || entry.raw_line || '', 200);
       tr.appendChild(tdMsg);
 
       // Click handler
@@ -105,11 +103,11 @@ var Logs = (function() {
     tbody.innerHTML = '';
     tbody.appendChild(frag);
 
-    // Update pagination
-    updatePagination(results);
+    // Update pagination (adjust total to reflect hidden entries)
+    updatePagination(results, hiddenCount);
   }
 
-  function updatePagination(results) {
+  function updatePagination(results, hiddenCount) {
     var pageInfo = document.getElementById('page-info');
     var prevBtn = document.getElementById('page-prev');
     var nextBtn = document.getElementById('page-next');
@@ -118,7 +116,12 @@ var Logs = (function() {
     pageInfo.textContent = 'Page ' + results.page + ' of ' + results.pages;
     prevBtn.disabled = results.page <= 1;
     nextBtn.disabled = results.page >= results.pages;
-    resultCount.textContent = Utils.formatNumber(results.total) + ' results';
+
+    var countText = Utils.formatNumber(results.total) + ' results';
+    if (hiddenCount > 0) {
+      countText += ' (' + hiddenCount + ' suppressed)';
+    }
+    resultCount.textContent = countText;
   }
 
   return {

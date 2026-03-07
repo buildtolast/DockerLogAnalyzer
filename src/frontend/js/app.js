@@ -79,6 +79,18 @@ var App = (function() {
       }
     });
 
+    // Suppressed patterns changed → re-render search results and analytics
+    State.on('suppressedChanged', function() {
+      // Re-render search results to hide/show suppressed entries
+      if (State.state.currentView === 'search' && State.state.searchResults) {
+        Logs.renderTable(State.state.searchResults);
+      }
+      // Re-render analytics to filter suppressed patterns
+      if (State.state.analytics && State.state.analytics.length > 0) {
+        Analytics.render(State.state.analytics);
+      }
+    });
+
     // Keyboard: Escape to close panel
     document.addEventListener('keydown', function(e) {
       if (e.key === 'Escape' && State.state.panelVisible) {

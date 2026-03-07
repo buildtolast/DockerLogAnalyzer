@@ -80,6 +80,23 @@ var Analytics = (function() {
       }
     }
 
+    // Filter out suppressed patterns
+    var suppressed = State.state.suppressed;
+    allPatterns = allPatterns.filter(function(p) {
+      var patText = p.pattern || p.example || '';
+      for (var s = 0; s < suppressed.length; s++) {
+        var supTitle = suppressed[s].title;
+        // Match "Repeated error: <msg>" against pattern text
+        if (supTitle.indexOf('Repeated error: ') === 0) {
+          var supMsg = supTitle.substring(16);
+          if (patText.indexOf(supMsg.substring(0, Math.min(supMsg.length, 40))) >= 0) {
+            return false;
+          }
+        }
+      }
+      return true;
+    });
+
     // Sort by count descending
     allPatterns.sort(function(a, b) { return (b.count || 0) - (a.count || 0); });
 
