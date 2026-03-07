@@ -166,11 +166,15 @@ var Analytics = (function() {
       }
     }
 
-    // Mark suppressed patterns (but keep them visible)
+    // Filter out suppressed patterns entirely
+    var filtered = [];
     for (var mi = 0; mi < allPatterns.length; mi++) {
       var patText = allPatterns[mi].pattern || allPatterns[mi].example || '';
-      allPatterns[mi]._suppressed = isPatternSuppressed(patText);
+      if (!isPatternSuppressed(patText)) {
+        filtered.push(allPatterns[mi]);
+      }
     }
+    allPatterns = filtered;
 
     // Sort by count descending
     allPatterns.sort(function(a, b) { return (b.count || 0) - (a.count || 0); });
@@ -181,12 +185,16 @@ var Analytics = (function() {
     // Store at module scope for click access
     cachedPatterns = allPatterns;
 
+    if (allPatterns.length === 0) {
+      container.innerHTML = '<p style="color:var(--text-muted);font-size:var(--font-size-sm);">No unsuppressed error patterns detected</p>';
+      return;
+    }
+
     var html = '';
     for (var k = 0; k < allPatterns.length; k++) {
       var p = allPatterns[k];
       var lc = Utils.levelClass(p.level);
-      var itemClass = 'pattern-item' + (p._suppressed ? ' pattern-suppressed' : '');
-      html += '<div class="' + itemClass + '" onclick="Analytics.selectPattern(' + k + ')">';
+      html += '<div class="pattern-item" onclick="Analytics.selectPattern(' + k + ')">';
       html += '<span class="pattern-rank">' + (k + 1) + '.</span>';
       html += '<span class="pattern-level ' + lc + '"></span>';
       if (p._sources && p._sources.length > 0) {
@@ -196,9 +204,6 @@ var Analytics = (function() {
       }
       html += '<span class="pattern-text">' + Utils.escapeHtml(p.pattern || p.example) + '</span>';
       html += '<span class="pattern-count">&times; ' + Utils.formatNumber(p.count) + '</span>';
-      if (p._suppressed) {
-        html += '<span class="pattern-suppressed-badge">suppressed</span>';
-      }
       html += '</div>';
     }
 
