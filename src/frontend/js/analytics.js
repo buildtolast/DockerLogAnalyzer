@@ -133,18 +133,36 @@ var Analytics = (function() {
       return;
     }
 
-    // Merge patterns from all sources, attaching source name
-    var allPatterns = [];
+    // Group patterns across all sources by normalized pattern text
+    var grouped = {};  // pattern text → merged group
     for (var i = 0; i < snapshots.length; i++) {
       var patterns = snapshots[i].top_patterns;
       var sourceName = snapshots[i].source || '';
-      if (patterns) {
-        for (var j = 0; j < patterns.length; j++) {
-          var patCopy = {};
-          for (var key in patterns[j]) { patCopy[key] = patterns[j][key]; }
-          patCopy._source = sourceName;
-          allPatterns.push(patCopy);
+      if (!patterns) continue;
+      for (var j = 0; j < patterns.length; j++) {
+        var pat = patterns[j];
+        var key = pat.pattern || pat.example || '';
+        if (!grouped[key]) {
+          grouped[key] = {
+            pattern: pat.pattern,
+            example: pat.example,
+            level: pat.level,
+            count: 0,
+            _sources: [],
+          };
         }
+        grouped[key].count += pat.count || 0;
+        if (sourceName && grouped[key]._sources.indexOf(sourceName) === -1) {
+          grouped[key]._sources.push(sourceName);
+        }
+      }
+    }
+
+    // Convert to array
+    var allPatterns = [];
+    for (var gk in grouped) {
+      if (grouped.hasOwnProperty(gk)) {
+        allPatterns.push(grouped[gk]);
       }
     }
 
@@ -171,8 +189,10 @@ var Analytics = (function() {
       html += '<div class="' + itemClass + '" onclick="Analytics.selectPattern(' + k + ')">';
       html += '<span class="pattern-rank">' + (k + 1) + '.</span>';
       html += '<span class="pattern-level ' + lc + '"></span>';
-      if (p._source) {
-        html += '<span class="pattern-source" style="color:' + Utils.sourceColor(p._source) + '">' + Utils.escapeHtml(p._source) + '</span>';
+      if (p._sources && p._sources.length > 0) {
+        for (var si = 0; si < p._sources.length; si++) {
+          html += '<span class="pattern-source" style="color:' + Utils.sourceColor(p._sources[si]) + '">' + Utils.escapeHtml(p._sources[si]) + '</span>';
+        }
       }
       html += '<span class="pattern-text">' + Utils.escapeHtml(p.pattern || p.example) + '</span>';
       html += '<span class="pattern-count">&times; ' + Utils.formatNumber(p.count) + '</span>';
@@ -260,7 +280,8 @@ var Analytics = (function() {
     // Fetch pattern breakdown from the API
     var params = '?pattern=' + encodeURIComponent(p.pattern || p.example || '');
     if (p.level) params += '&level=' + encodeURIComponent(p.level);
-    if (p._source) params += '&source=' + encodeURIComponent(p._source);
+    // Only filter by source if pattern is from a single source
+    if (p._sources && p._sources.length === 1) params += '&source=' + encodeURIComponent(p._sources[0]);
     params += '&hours=1';
 
     var xhr = new XMLHttpRequest();

@@ -1,20 +1,46 @@
 // === Log Table Rendering ===
 var Logs = (function() {
 
+  // ─── Pattern normalization (mirrors backend patterns.rs) ────
+  var UUID_RE = /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/g;
+  var IP_RE   = /\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(:\d+)?\b/g;
+  var HEX_RE  = /\b0x[0-9a-fA-F]+\b/g;
+  var NUM_RE  = /\b\d{3,}\b/g;
+
+  function normalizeMessage(msg) {
+    return msg
+      .replace(UUID_RE, '<UUID>')
+      .replace(IP_RE, '<IP>')
+      .replace(HEX_RE, '<HEX>')
+      .replace(NUM_RE, '<N>');
+  }
+
   // Check if an entry matches any suppressed pattern
   function isEntrySuppressed(entry) {
     var suppressed = State.state.suppressed;
+    var entryMsg = entry.message || entry.raw_line || '';
+    var entryFirstLine = entryMsg.split('\n')[0];
+    var entryNorm = null; // lazy — only compute if needed
+
     for (var s = 0; s < suppressed.length; s++) {
-      var supTitle = suppressed[s].title;
-      // Match "Repeated error: <msg>" patterns against entry message
+      var sup = suppressed[s];
+      var supTitle = sup.title;
+
+      // Pattern-based suppressions (from search suppress button)
+      if (sup.pattern) {
+        if (entryNorm === null) entryNorm = normalizeMessage(entryFirstLine);
+        if (entryNorm === sup.pattern) return true;
+        continue;
+      }
+
+      // Legacy: "Repeated error: <msg>" — first 40 char prefix match
       if (supTitle.indexOf('Repeated error: ') === 0) {
-        var supMsg = supTitle.substring(16); // after "Repeated error: "
-        var entryMsg = entry.message || entry.raw_line || '';
+        var supMsg = supTitle.substring(16);
         if (entryMsg.indexOf(supMsg.substring(0, Math.min(supMsg.length, 40))) === 0) {
           return true;
         }
       }
-      // Match source-based suppressions
+      // Source-based suppressions
       if (supTitle.indexOf('High error rate in ') === 0 || supTitle.indexOf('Anomaly detected in ') === 0) {
         var supSource = supTitle.replace('High error rate in ', '').replace('Anomaly detected in ', '');
         if (entry.source === supSource && (entry.level === 'ERROR' || entry.level === 'WARN')) {
@@ -110,7 +136,7 @@ var Logs = (function() {
         var suppressBtn = document.createElement('button');
         suppressBtn.className = 'log-suppress-btn';
         suppressBtn.textContent = '\u00d7';
-        suppressBtn.title = 'Suppress this pattern';
+        suppressBtn.title = 'Suppress similar patterns';
         (function(e) {
           suppressBtn.addEventListener('click', function(ev) {
             ev.stopPropagation();
@@ -155,23 +181,25 @@ var Logs = (function() {
     resultCount.textContent = countText;
   }
 
-  // Suppress a log entry by its message pattern
+  // Suppress a log entry by its normalized pattern
   function suppressEntry(entry) {
     var msg = entry.message || entry.raw_line || '';
-    // Use first 40 chars for matching (same logic as isEntrySuppressed)
-    var patternMsg = msg.split('\n')[0].substring(0, 40);
-    var title = 'Repeated error: ' + patternMsg;
-    var key = 'RE|' + (entry.source || '') + '|' + patternMsg;
+    var firstLine = msg.split('\n')[0];
+    var pattern = normalizeMessage(firstLine);
+    var key = 'PAT|' + (entry.source || '') + '|' + pattern.substring(0, 80);
 
     var suppressed = State.state.suppressed.slice();
     // Check if already suppressed
     for (var i = 0; i < suppressed.length; i++) {
-      if ((suppressed[i].key && suppressed[i].key === key) || suppressed[i].title === title) return;
+      if (suppressed[i].key === key || suppressed[i].pattern === pattern) return;
     }
 
+    // Use truncated first line as readable title
+    var displayMsg = firstLine.length > 60 ? firstLine.substring(0, 60) + '...' : firstLine;
     suppressed.push({
-      title: title,
+      title: 'Pattern: ' + displayMsg,
       key: key,
+      pattern: pattern,
       source: entry.source || '',
       suppressed_at: new Date().toISOString(),
     });
