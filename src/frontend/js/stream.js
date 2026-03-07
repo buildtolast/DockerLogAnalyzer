@@ -8,8 +8,22 @@ var Stream = (function() {
 
     var frag = document.createDocumentFragment();
 
+    // Apply search filters to stream entries
+    var query = (State.state.searchQuery || '').toLowerCase();
+    var levelFilter = State.state.searchLevel || '';
+    var sourceFilter = State.state.searchSource || '';
+
     for (var i = 0; i < entries.length; i++) {
       var entry = entries[i];
+
+      // Apply filters
+      if (levelFilter && entry.level !== levelFilter) continue;
+      if (sourceFilter && entry.source !== sourceFilter) continue;
+      if (query) {
+        var msg = ((entry.message || '') + ' ' + (entry.raw_line || '')).toLowerCase();
+        if (msg.indexOf(query) < 0) continue;
+      }
+
       var line = document.createElement('div');
       line.className = 'stream-line';
 

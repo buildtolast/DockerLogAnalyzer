@@ -44,10 +44,38 @@ var Insights = (function() {
     xhr.send();
   }
 
-  // Check if an insight is suppressed by matching its title
+  // Generate a stable, granular key for each insight.
+  // Each key uniquely identifies ONE specific pattern — no mixing.
+  // Keys are more stable than titles because they strip the truncated tail
+  // that the backend may regenerate with different example text.
+  function insightKey(insight) {
+    var title = insight.title || '';
+    var source = insight.source || '';
+
+    // Pattern-based insights: type + source + first 40 chars of pattern text
+    // This is granular (different errors = different keys) but stable
+    // (same error with slightly different trailing text = same key)
+    if (title.indexOf('Repeated error: ') === 0) {
+      return 'RE|' + source + '|' + title.substring(16, 56);
+    }
+    if (title.indexOf('Warning cluster: ') === 0) {
+      return 'WC|' + source + '|' + title.substring(17, 57);
+    }
+    // Source-based insights already have unique-per-source titles
+    // "High error rate in web-app" is always the same for web-app
+    // "Anomaly detected in api-server" is always the same for api-server
+    return title;
+  }
+
+  // Check if an insight is suppressed — uses key-based matching for stability
+  // while keeping exact title match for backward compat with old suppressed entries
   function isSuppressed(insight) {
     var suppressed = State.state.suppressed;
+    var key = insightKey(insight);
     for (var i = 0; i < suppressed.length; i++) {
+      // Key match (stable, granular)
+      if (suppressed[i].key && suppressed[i].key === key) return true;
+      // Exact title match (backward compat for entries without key)
       if (suppressed[i].title === insight.title) return true;
     }
     return false;
@@ -150,30 +178,62 @@ var Insights = (function() {
   function suppress(index) {
     if (index < 0 || index >= lastInsights.length) return;
     var ins = lastInsights[index];
-    suppressByTitle(ins.title);
+    suppressInsight(ins);
   }
 
-  // Suppress by exact title string (used from overlay and external callers)
-  function suppressByTitle(title) {
+  // Suppress an insight object — stores both title and stable key
+  function suppressInsight(insight) {
     var suppressed = State.state.suppressed.slice(); // copy
-    // Check if already suppressed
+    var key = insightKey(insight);
+
+    // Check if already suppressed (by key or title)
     for (var i = 0; i < suppressed.length; i++) {
-      if (suppressed[i].title === title) return;
+      if ((suppressed[i].key && suppressed[i].key === key) || suppressed[i].title === insight.title) return;
     }
 
     suppressed.push({
-      title: title,
+      title: insight.title,
+      key: key,
+      source: insight.source || '',
       suppressed_at: new Date().toISOString(),
     });
 
     State.setSuppressed(suppressed);
 
     // If suppressing the currently explored insight, clear explore filters
-    if (exploredTitle && exploredTitle === title) {
+    if (exploredTitle && exploredTitle === insight.title) {
       exploredTitle = null;
       Search.clear();
     }
     // render() will be called via the suppressedChanged event
+  }
+
+  // Suppress by exact title string (used from overlay and external callers)
+  // Tries to find the matching insight for key generation, falls back to title-only
+  function suppressByTitle(title) {
+    // Try to find the insight object for key generation
+    for (var i = 0; i < lastInsights.length; i++) {
+      if (lastInsights[i].title === title) {
+        suppressInsight(lastInsights[i]);
+        return;
+      }
+    }
+    // Fallback: suppress by title only (no insight object available)
+    var suppressed = State.state.suppressed.slice();
+    for (var j = 0; j < suppressed.length; j++) {
+      if (suppressed[j].title === title) return;
+    }
+    suppressed.push({
+      title: title,
+      key: title, // use title as key when no insight object
+      suppressed_at: new Date().toISOString(),
+    });
+    State.setSuppressed(suppressed);
+
+    if (exploredTitle && exploredTitle === title) {
+      exploredTitle = null;
+      Search.clear();
+    }
   }
 
   // Unsuppress by index in the suppressed list
@@ -373,6 +433,7 @@ var Insights = (function() {
     explore: explore,
     summarize: summarize,
     suppress: suppress,
+    suppressInsight: suppressInsight,
     suppressByTitle: suppressByTitle,
     unsuppress: unsuppress,
     toggleSuppressedList: toggleSuppressedList,

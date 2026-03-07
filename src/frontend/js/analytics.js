@@ -145,7 +145,8 @@ var Analytics = (function() {
       if ((s.error_count || 0) === 0) continue; // skip sources with no errors
       hasAnyErrors = true;
       var pct = maxErrors > 0 ? ((s.error_count || 0) / maxErrors * 100) : 0;
-      html += '<div class="source-bar-item">';
+      var escapedSource = Utils.escapeHtml(s.source).replace(/'/g, "\\'");
+      html += '<div class="source-bar-item" onclick="Analytics.showSourceErrors(\'' + escapedSource + '\')" title="Click to view errors for ' + Utils.escapeHtml(s.source) + '">';
       html += '<span class="source-bar-name" style="color:' + Utils.sourceColor(s.source) + '">' + Utils.escapeHtml(s.source) + '</span>';
       html += '<div class="source-bar-track"><div class="source-bar-fill error" style="width:' + pct + '%"></div></div>';
       html += '<span class="source-bar-count">' + Utils.formatNumber(s.error_count) + ' err</span>';
@@ -192,6 +193,32 @@ var Analytics = (function() {
     Panel.renderPattern(p);
   }
 
+  // Navigate to search view filtered to show all errors for a specific source
+  function showSourceErrors(source) {
+    // Set search filters for this source's errors
+    State.state.searchQuery = '';
+    var searchInput = document.getElementById('search-input');
+    if (searchInput) searchInput.value = '';
+
+    State.state.searchLevel = 'ERROR';
+    var levelFilter = document.getElementById('level-filter');
+    if (levelFilter) levelFilter.value = 'ERROR';
+
+    State.state.searchSource = source;
+    var sourceFilter = document.getElementById('source-filter');
+    if (sourceFilter) sourceFilter.value = source;
+
+    State.state.searchTimeRange = '1h';
+    var timeFilter = document.getElementById('time-filter');
+    if (timeFilter) timeFilter.value = '1h';
+
+    State.state.searchPage = 1;
+
+    // Switch to search view and execute
+    State.setView('search');
+    Search.execute();
+  }
+
   function render(snapshots) {
     renderCards(snapshots);
     renderPatterns(snapshots);
@@ -204,5 +231,6 @@ var Analytics = (function() {
     renderPatterns: renderPatterns,
     renderSourceBreakdown: renderSourceBreakdown,
     selectPattern: selectPattern,
+    showSourceErrors: showSourceErrors,
   };
 })();

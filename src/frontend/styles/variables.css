@@ -72,3 +72,93 @@
   --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
   --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.5);
 }
+
+/* === VS Dark Theme === */
+[data-theme="vs-dark"] {
+  --bg-body: #1e1e1e;
+  --bg-surface: #252526;
+  --bg-elevated: #2d2d2d;
+  --bg-hover: #3c3c3c;
+  --bg-active: #474747;
+  --bg-input: #1e1e1e;
+
+  --text-primary: #d4d4d4;
+  --text-secondary: #9cdcfe;
+  --text-muted: #808080;
+  --text-inverse: #1e1e1e;
+
+  --accent: #0078d4;
+  --accent-hover: #1a8fe8;
+  --accent-muted: #264f78;
+
+  --level-error: #f44747;
+  --level-error-bg: #3e1010;
+  --level-warn: #cca700;
+  --level-warn-bg: #3d3000;
+  --level-info: #4fc1ff;
+  --level-info-bg: #0e3050;
+  --level-debug: #b5cea8;
+  --level-debug-bg: #2a3020;
+  --level-trace: #808080;
+  --level-trace-bg: #2d2d2d;
+  --level-fatal: #ff6673;
+  --level-fatal-bg: #4a1015;
+  --level-unknown: #808080;
+  --level-unknown-bg: #2d2d2d;
+
+  --border: #3c3c3c;
+  --border-light: #333333;
+
+  --success: #6a9955;
+  --danger: #f44747;
+  --warning: #cca700;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.6);
+}
+
+/* === High Contrast Theme === */
+[data-theme="high-contrast"] {
+  --bg-body: #000000;
+  --bg-surface: #0a0a0a;
+  --bg-elevated: #111111;
+  --bg-hover: #1a1a1a;
+  --bg-active: #252525;
+  --bg-input: #000000;
+
+  --text-primary: #ffffff;
+  --text-secondary: #e0e0e0;
+  --text-muted: #b0b0b0;
+  --text-inverse: #000000;
+
+  --accent: #1aebff;
+  --accent-hover: #4df0ff;
+  --accent-muted: #003b4d;
+
+  --level-error: #ff3333;
+  --level-error-bg: #4d0000;
+  --level-warn: #ffcc00;
+  --level-warn-bg: #4d3d00;
+  --level-info: #33ccff;
+  --level-info-bg: #003d4d;
+  --level-debug: #cccccc;
+  --level-debug-bg: #1a1a1a;
+  --level-trace: #999999;
+  --level-trace-bg: #111111;
+  --level-fatal: #ff4444;
+  --level-fatal-bg: #660000;
+  --level-unknown: #999999;
+  --level-unknown-bg: #111111;
+
+  --border: #6fc3df;
+  --border-light: #4a8a9e;
+
+  --success: #00ff00;
+  --danger: #ff3333;
+  --warning: #ffcc00;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.6);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.7);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.8);
+}

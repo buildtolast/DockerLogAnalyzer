@@ -1,6 +1,14 @@
 // === Main App Logic ===
 var App = (function() {
 
+  // Theme management
+  var THEMES = ['default', 'vs-dark', 'high-contrast'];
+  var THEME_LABELS = { 'default': 'GitHub Dark', 'vs-dark': 'VS Dark', 'high-contrast': 'High Contrast' };
+  var currentThemeIdx = 0;
+
+  // Source exclusion state
+  var excludedSources = JSON.parse(localStorage.getItem('dla_excluded_sources') || '[]');
+
   function init() {
     // View switching
     State.on('viewChanged', function(view) {
@@ -17,7 +25,11 @@ var App = (function() {
     // New logs for stream
     State.on('newLogs', function(entries) {
       if (State.state.currentView === 'stream') {
-        Stream.appendEntries(entries);
+        // Filter out excluded sources for stream
+        var filtered = filterByExcludedSources(entries);
+        if (filtered.length > 0) {
+          Stream.appendEntries(filtered);
+        }
       }
       // Update rate indicator
       updateRateDisplay();
@@ -56,10 +68,11 @@ var App = (function() {
       }
     });
 
-    // Sources changed → update source filter dropdown
+    // Sources changed → update source filter dropdown + sources bar
     State.on('sourcesChanged', function(sources) {
       updateSourceFilter(sources);
       updateStatusBar();
+      renderSourcesBar(sources);
     });
 
     // Total logs changed
@@ -97,6 +110,9 @@ var App = (function() {
         State.closePanel();
       }
     });
+
+    // Initialize theme from localStorage
+    initTheme();
   }
 
   function switchView(view) {
@@ -112,10 +128,10 @@ var App = (function() {
       views[j].classList.toggle('active', views[j].id === 'view-' + view);
     }
 
-    // Show/hide search bar
+    // Show search bar for both search and stream views
     var searchBar = document.getElementById('search-bar');
     if (searchBar) {
-      searchBar.style.display = (view === 'search') ? '' : 'none';
+      searchBar.style.display = (view === 'search' || view === 'stream') ? '' : 'none';
     }
 
     // Load data for the active view
@@ -183,6 +199,164 @@ var App = (function() {
     el.innerHTML = html;
   }
 
+  // === Sources Bar (interactive source chips) ===
+
+  function renderSourcesBar(sources) {
+    var bar = document.getElementById('sources-bar');
+    var chips = document.getElementById('sources-chips');
+    if (!bar || !chips) return;
+
+    if (!sources || sources.length === 0) {
+      bar.style.display = 'none';
+      return;
+    }
+
+    bar.style.display = '';
+
+    var html = '';
+    for (var i = 0; i < sources.length; i++) {
+      var s = typeof sources[i] === 'string' ? sources[i] : sources[i].name;
+      var count = typeof sources[i] === 'object' ? sources[i].log_count : 0;
+      var color = Utils.sourceColor(s);
+      var isExcluded = excludedSources.indexOf(s) >= 0;
+      var isActive = State.state.searchSource === s;
+      var chipClass = 'source-chip' + (isExcluded ? ' excluded' : '') + (isActive ? ' active' : '');
+      var escapedName = Utils.escapeHtml(s).replace(/'/g, "\\'");
+
+      html += '<span class="' + chipClass + '" style="color:' + color + ';" ';
+      html += 'onclick="App.toggleSource(\'' + escapedName + '\')" ';
+      html += 'oncontextmenu="event.preventDefault();App.excludeSource(\'' + escapedName + '\')" ';
+      html += 'title="Click: filter | Right-click: exclude">';
+      html += '<span class="source-chip-dot" style="background:' + color + ';"></span>';
+      html += Utils.escapeHtml(s);
+      if (count) {
+        html += '<span class="source-chip-count">' + Utils.formatNumber(count) + '</span>';
+      }
+      html += '</span>';
+    }
+
+    chips.innerHTML = html;
+  }
+
+  function toggleSource(source) {
+    // If currently filtering by this source, clear the filter
+    if (State.state.searchSource === source) {
+      State.state.searchSource = '';
+      var select = document.getElementById('source-filter');
+      if (select) select.value = '';
+    } else {
+      State.state.searchSource = source;
+      var select2 = document.getElementById('source-filter');
+      if (select2) select2.value = source;
+    }
+    State.state.searchPage = 1;
+    Search.execute();
+    // Re-render source chips to update active state
+    renderSourcesBar(State.state.sources);
+  }
+
+  function excludeSource(source) {
+    var idx = excludedSources.indexOf(source);
+    if (idx >= 0) {
+      // Re-include
+      excludedSources.splice(idx, 1);
+    } else {
+      // Exclude
+      excludedSources.push(source);
+    }
+    localStorage.setItem('dla_excluded_sources', JSON.stringify(excludedSources));
+    renderSourcesBar(State.state.sources);
+
+    // Send container filter to backend
+    sendContainerFilter();
+
+    // Re-execute search if active
+    if (State.state.currentView === 'search') {
+      Search.execute();
+    }
+  }
+
+  function toggleAllSources() {
+    if (excludedSources.length > 0) {
+      // Re-include all
+      excludedSources = [];
+    } else {
+      // Exclude all (user would re-include the ones they want)
+      var sources = State.state.sources;
+      excludedSources = [];
+      for (var i = 0; i < sources.length; i++) {
+        var s = typeof sources[i] === 'string' ? sources[i] : sources[i].name;
+        excludedSources.push(s);
+      }
+    }
+    localStorage.setItem('dla_excluded_sources', JSON.stringify(excludedSources));
+    renderSourcesBar(State.state.sources);
+    sendContainerFilter();
+    if (State.state.currentView === 'search') {
+      Search.execute();
+    }
+  }
+
+  function sendContainerFilter() {
+    // Send the list of included containers to the backend
+    var allSources = State.state.sources;
+    var included = [];
+    for (var i = 0; i < allSources.length; i++) {
+      var s = typeof allSources[i] === 'string' ? allSources[i] : allSources[i].name;
+      if (excludedSources.indexOf(s) < 0) {
+        included.push(s);
+      }
+    }
+
+    // Only send if we have some exclusions, otherwise clear the filter
+    var payload = excludedSources.length > 0 ? { containers: included } : { containers: [] };
+
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/containers', true);
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    xhr.send(JSON.stringify(payload));
+  }
+
+  function filterByExcludedSources(entries) {
+    if (excludedSources.length === 0) return entries;
+    return entries.filter(function(e) {
+      return excludedSources.indexOf(e.source) < 0;
+    });
+  }
+
+  function isSourceExcluded(source) {
+    return excludedSources.indexOf(source) >= 0;
+  }
+
+  // === Theme Management ===
+
+  function initTheme() {
+    var saved = localStorage.getItem('dla_theme') || 'default';
+    currentThemeIdx = THEMES.indexOf(saved);
+    if (currentThemeIdx < 0) currentThemeIdx = 0;
+    applyTheme(THEMES[currentThemeIdx]);
+  }
+
+  function applyTheme(theme) {
+    if (theme === 'default') {
+      document.documentElement.removeAttribute('data-theme');
+    } else {
+      document.documentElement.setAttribute('data-theme', theme);
+    }
+    // Update theme button tooltip
+    var btn = document.getElementById('theme-toggle');
+    if (btn) {
+      btn.title = 'Theme: ' + THEME_LABELS[theme] + ' (click to switch)';
+    }
+  }
+
+  function cycleTheme() {
+    currentThemeIdx = (currentThemeIdx + 1) % THEMES.length;
+    var theme = THEMES[currentThemeIdx];
+    localStorage.setItem('dla_theme', theme);
+    applyTheme(theme);
+  }
+
   // Rate tracking
   var rateCounter = 0;
   var lastRateUpdate = Date.now();
@@ -205,5 +379,10 @@ var App = (function() {
     init: init,
     switchView: switchView,
     fetchAnalytics: fetchAnalytics,
+    toggleSource: toggleSource,
+    excludeSource: excludeSource,
+    toggleAllSources: toggleAllSources,
+    isSourceExcluded: isSourceExcluded,
+    cycleTheme: cycleTheme,
   };
 })();
