@@ -165,17 +165,22 @@ var App = (function() {
 
     var sources = State.state.sources;
     if (!sources || sources.length === 0) {
-      el.textContent = 'No sources discovered';
+      el.innerHTML = '<span class="statusbar-label">Sources:</span> <span style="color:var(--text-muted);">None discovered</span>';
       return;
     }
 
-    var parts = [];
+    var html = '<span class="statusbar-label">Sources:</span> ';
     for (var i = 0; i < sources.length; i++) {
       var s = typeof sources[i] === 'string' ? sources[i] : sources[i].name;
       var count = typeof sources[i] === 'object' ? sources[i].log_count : '';
-      parts.push(s + (count ? ' (' + Utils.formatNumber(count) + ')' : ''));
+      var color = Utils.sourceColor(s);
+      if (i > 0) html += ' <span class="statusbar-sep">&middot;</span> ';
+      html += '<span class="statusbar-source" style="color:' + color + ';">' + Utils.escapeHtml(s) + '</span>';
+      if (count) {
+        html += '<span class="statusbar-count">' + Utils.formatNumber(count) + '</span>';
+      }
     }
-    el.textContent = 'Sources: ' + parts.join(' · ');
+    el.innerHTML = html;
   }
 
   // Rate tracking
