@@ -26,9 +26,6 @@ var Search = (function() {
   }
 
   function execute() {
-    // Clear bypass flag — normal searches apply suppression filtering
-    State.state.bypassSuppression = false;
-
     // Abort previous request
     if (currentRequest) {
       currentRequest.abort();

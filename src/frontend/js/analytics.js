@@ -46,28 +46,25 @@ var Analytics = (function() {
       }
     }
 
-    // Compute displayed values (subtract suppressed)
-    var displayErrors = Math.max(0, totals.error - suppressedErrors);
-    var displayWarns = Math.max(0, totals.warn - suppressedWarns);
+    // Show full counts (suppressed notes are informational only)
     var suppressedTotal = suppressedErrors + suppressedWarns;
-    var displayTotal = Math.max(0, totals.total - suppressedTotal);
 
     var html = '';
 
-    // Error card
-    html += cardHtml('Errors', displayErrors, 'error',
+    // Error card — full count, suppressed shown as note
+    html += cardHtml('Errors', totals.error, 'error',
       totals.errorRate > 0 ? Utils.formatRate(totals.errorRate) : '0/s',
       anomalyDetected ? 'spike' : 'normal',
       anomalyDetected ? '⚠ Anomaly detected' : '',
       suppressedErrors > 0 ? Utils.formatNumber(suppressedErrors) + ' suppressed' : '');
 
-    // Warnings card
-    html += cardHtml('Warnings', displayWarns, 'warn',
+    // Warnings card — full count
+    html += cardHtml('Warnings', totals.warn, 'warn',
       '', 'normal', '',
       suppressedWarns > 0 ? Utils.formatNumber(suppressedWarns) + ' suppressed' : '');
 
-    // Total card
-    html += cardHtml('Total Logs', displayTotal, '',
+    // Total card — full count
+    html += cardHtml('Total Logs', totals.total, '',
       Utils.formatRate(totals.logRate), 'normal', '',
       suppressedTotal > 0 ? Utils.formatNumber(suppressedTotal) + ' suppressed' : '');
 
@@ -151,11 +148,11 @@ var Analytics = (function() {
       }
     }
 
-    // Filter out suppressed patterns
-    allPatterns = allPatterns.filter(function(p) {
-      var patText = p.pattern || p.example || '';
-      return !isPatternSuppressed(patText);
-    });
+    // Mark suppressed patterns (but keep them visible)
+    for (var mi = 0; mi < allPatterns.length; mi++) {
+      var patText = allPatterns[mi].pattern || allPatterns[mi].example || '';
+      allPatterns[mi]._suppressed = isPatternSuppressed(patText);
+    }
 
     // Sort by count descending
     allPatterns.sort(function(a, b) { return (b.count || 0) - (a.count || 0); });
@@ -170,7 +167,8 @@ var Analytics = (function() {
     for (var k = 0; k < allPatterns.length; k++) {
       var p = allPatterns[k];
       var lc = Utils.levelClass(p.level);
-      html += '<div class="pattern-item" onclick="Analytics.selectPattern(' + k + ')">';
+      var itemClass = 'pattern-item' + (p._suppressed ? ' pattern-suppressed' : '');
+      html += '<div class="' + itemClass + '" onclick="Analytics.selectPattern(' + k + ')">';
       html += '<span class="pattern-rank">' + (k + 1) + '.</span>';
       html += '<span class="pattern-level ' + lc + '"></span>';
       if (p._source) {
@@ -178,6 +176,9 @@ var Analytics = (function() {
       }
       html += '<span class="pattern-text">' + Utils.escapeHtml(p.pattern || p.example) + '</span>';
       html += '<span class="pattern-count">&times; ' + Utils.formatNumber(p.count) + '</span>';
+      if (p._suppressed) {
+        html += '<span class="pattern-suppressed-badge">suppressed</span>';
+      }
       html += '</div>';
     }
 
@@ -191,7 +192,7 @@ var Analytics = (function() {
       return;
     }
 
-    // Pre-compute effective error counts (subtract suppressed) for sorting
+    // Show full error counts (suppressed noted as informational)
     var sourceData = [];
     for (var i = 0; i < snapshots.length; i++) {
       var s = snapshots[i];
@@ -204,21 +205,20 @@ var Analytics = (function() {
           }
         }
       }
-      var effectiveErrors = Math.max(0, (s.error_count || 0) - suppressedCount);
       sourceData.push({
         snapshot: s,
         suppressedCount: suppressedCount,
-        effectiveErrors: effectiveErrors,
+        errorCount: s.error_count || 0,
       });
     }
 
-    // Sort by effective (non-suppressed) error count descending
-    sourceData.sort(function(a, b) { return b.effectiveErrors - a.effectiveErrors; });
+    // Sort by total error count descending
+    sourceData.sort(function(a, b) { return b.errorCount - a.errorCount; });
 
     var maxErrors = 0;
     for (var mi = 0; mi < sourceData.length; mi++) {
-      if (sourceData[mi].effectiveErrors > maxErrors) {
-        maxErrors = sourceData[mi].effectiveErrors;
+      if (sourceData[mi].errorCount > maxErrors) {
+        maxErrors = sourceData[mi].errorCount;
       }
     }
 
@@ -227,30 +227,16 @@ var Analytics = (function() {
     for (var j = 0; j < sourceData.length; j++) {
       var sd = sourceData[j];
       var s = sd.snapshot;
-      if (sd.effectiveErrors === 0 && sd.suppressedCount === 0) continue; // skip sources with no errors at all
-      if (sd.effectiveErrors === 0 && sd.suppressedCount > 0) {
-        // All errors are suppressed — show a muted row
-        hasAnyErrors = true;
-        var escapedSourceSup = Utils.escapeHtml(s.source).replace(/'/g, "\\'");
-        html += '<div class="source-bar-item has-suppressed all-suppressed" onclick="Analytics.showSourceErrors(\'' + escapedSourceSup + '\')" title="All ' + sd.suppressedCount + ' errors from suppressed patterns">';
-        html += '<span class="source-bar-name" style="color:' + Utils.sourceColor(s.source) + '">' + Utils.escapeHtml(s.source) + '</span>';
-        html += '<div class="source-bar-track"><div class="source-bar-fill error" style="width:0%"></div></div>';
-        html += '<span class="source-bar-count" style="opacity:0.5">0 err</span>';
-        html += '<span class="source-suppressed-badge" title="' + sd.suppressedCount + ' errors from suppressed patterns">';
-        html += Utils.formatNumber(sd.suppressedCount) + ' suppressed';
-        html += '</span>';
-        html += '</div>';
-        continue;
-      }
+      if (sd.errorCount === 0) continue; // skip sources with no errors at all
       hasAnyErrors = true;
-      var pct = maxErrors > 0 ? (sd.effectiveErrors / maxErrors * 100) : 0;
+      var pct = maxErrors > 0 ? (sd.errorCount / maxErrors * 100) : 0;
       var escapedSource = Utils.escapeHtml(s.source).replace(/'/g, "\\'");
 
       var itemClass = 'source-bar-item' + (sd.suppressedCount > 0 ? ' has-suppressed' : '');
       html += '<div class="' + itemClass + '" onclick="Analytics.showSourceErrors(\'' + escapedSource + '\')" title="Click to view errors for ' + Utils.escapeHtml(s.source) + '">';
       html += '<span class="source-bar-name" style="color:' + Utils.sourceColor(s.source) + '">' + Utils.escapeHtml(s.source) + '</span>';
       html += '<div class="source-bar-track"><div class="source-bar-fill error" style="width:' + pct + '%"></div></div>';
-      html += '<span class="source-bar-count">' + Utils.formatNumber(sd.effectiveErrors) + ' err</span>';
+      html += '<span class="source-bar-count">' + Utils.formatNumber(sd.errorCount) + ' err</span>';
       if (sd.suppressedCount > 0) {
         html += '<span class="source-suppressed-badge" title="' + sd.suppressedCount + ' errors from suppressed patterns">';
         html += Utils.formatNumber(sd.suppressedCount) + ' suppressed';

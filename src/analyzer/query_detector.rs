@@ -41,9 +41,19 @@ static GENERIC_MONGO_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?i)(?:mongo(?:db)?|mgo)\s+(?:query|operation)?:?\s*(find|insert|update|delete|aggregate|count)\w*\s+(?:on\s+)?(?:collection\s+)?['"]?(\w+)['"]?"#).unwrap()
 });
 
-// Duration extraction: 45ms, 1234.5ms, 2675 ms, took 150ms, "millis": 250
+// Node.js/Python driver structured log: "find" command on "users" collection, or command find { ... } on mydb.users
+static STRUCTURED_CMD_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)(?:"?(find|insert|update|delete|aggregate|getMore|count|distinct|findAndModify)"?\s+command\s+on\s+"?(\w+)"?|command\s+"?(find|insert|update|delete|aggregate|getMore|count|distinct|findAndModify)"?\s+.*?(?:on\s+\w+\.)?(\w+))"#).unwrap()
+});
+
+// Collection operation log: users.find() or collection.users.find({...}) — common in ORMs and ODMs
+static COLLECTION_OP_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?:collection[.:])?(\w+)\.(find|findOne|findOneAndUpdate|findOneAndDelete|insert|insertOne|insertMany|update|updateOne|updateMany|delete|deleteOne|deleteMany|aggregate|countDocuments|distinct|bulkWrite|replaceOne|save|create|remove)\s*\(").unwrap()
+});
+
+// Duration extraction: 45ms, 1234.5ms, 2675 ms, took 150ms, "millis": 250, (45ms), in 45ms
 static DURATION_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?:took\s+|:\s*|in\s+|"millis"\s*:\s*)(\d+(?:\.\d+)?)\s*(?:ms)?"#).unwrap()
+    Regex::new(r#"(?:took\s+|[:(]\s*|in\s+|"millis"\s*:\s*)(\d+(?:\.\d+)?)\s*(?:ms)?"#).unwrap()
 });
 
 // Slow query: "Slow query detected: 2675ms" or "slow query: 150ms"
@@ -137,6 +147,45 @@ pub fn detect_query(message: &str) -> Option<QueryInfo> {
         });
     }
 
+    // Try structured command log: "find" command on "users" or command find on db.users
+    if let Some(caps) = STRUCTURED_CMD_RE.captures(message) {
+        let (op_str, coll_str) = if let (Some(op), Some(coll)) = (caps.get(1), caps.get(2)) {
+            (op.as_str(), coll.as_str())
+        } else if let (Some(op), Some(coll)) = (caps.get(3), caps.get(4)) {
+            (op.as_str(), coll.as_str())
+        } else {
+            return None;
+        };
+        let operation = normalize_operation(op_str);
+        let duration = extract_duration(message);
+        return Some(QueryInfo {
+            operation,
+            collection_name: coll_str.to_string(),
+            duration_ms: duration,
+            query_text: message.to_string(),
+        });
+    }
+
+    // Try collection.operation() pattern (ORMs, ODMs)
+    if let Some(caps) = COLLECTION_OP_RE.captures(message) {
+        let collection = caps.get(1)?.as_str().to_string();
+        // Skip false positives: common non-collection words
+        if !matches!(
+            collection.as_str(),
+            "console" | "window" | "document" | "Math" | "JSON" | "Object" | "Array"
+                | "String" | "Date" | "Promise" | "Error"
+        ) {
+            let operation = normalize_operation(caps.get(2)?.as_str());
+            let duration = extract_duration(message);
+            return Some(QueryInfo {
+                operation,
+                collection_name: collection,
+                duration_ms: duration,
+                query_text: message.to_string(),
+            });
+        }
+    }
+
     // Try slow query pattern (no collection info, but captures duration)
     if let Some(caps) = SLOW_QUERY_RE.captures(message) {
         let duration: f64 = caps.get(1)?.as_str().parse().ok()?;
@@ -189,12 +238,22 @@ pub async fn scan_logs_for_queries(
 
     for doc in &docs {
         let message = doc.get_str("message").unwrap_or("");
-        if let Some(qi) = detect_query(message) {
+        let raw_line = doc.get_str("raw_line").unwrap_or("");
+
+        // Try message first, then raw_line as fallback
+        let qi = detect_query(message).or_else(|| {
+            if !raw_line.is_empty() && raw_line != message {
+                detect_query(raw_line)
+            } else {
+                None
+            }
+        });
+
+        if let Some(qi) = qi {
             let timestamp = doc
                 .get_datetime("timestamp")
                 .map(|d| d.to_chrono())
                 .unwrap_or(Utc::now());
-            let raw_line = doc.get_str("raw_line").unwrap_or(message).to_string();
             let ingested_at = doc
                 .get_datetime("ingested_at")
                 .map(|d| d.to_chrono())
@@ -208,7 +267,7 @@ pub async fn scan_logs_for_queries(
                 collection_name: qi.collection_name,
                 duration_ms: qi.duration_ms,
                 query_text: qi.query_text,
-                raw_line,
+                raw_line: if raw_line.is_empty() { message.to_string() } else { raw_line.to_string() },
                 ingested_at,
             });
         }
@@ -306,5 +365,37 @@ mod tests {
         assert_eq!(extract_duration("took 45ms"), Some(45.0));
         assert_eq!(extract_duration("in 1234.5 ms"), Some(1234.5));
         assert_eq!(extract_duration("no duration here"), None);
+    }
+
+    #[test]
+    fn test_detect_collection_op() {
+        let msg = r#"users.findOne({ email: "test@example.com" }) took 12ms"#;
+        let q = detect_query(msg).unwrap();
+        assert_eq!(q.operation, "find");
+        assert_eq!(q.collection_name, "users");
+        assert_eq!(q.duration_ms, Some(12.0));
+    }
+
+    #[test]
+    fn test_detect_collection_op_with_source_prefix() {
+        let msg = r#"[web-api] orders.insertOne({ item: "widget" }) took 5ms"#;
+        let q = detect_query(msg).unwrap();
+        assert_eq!(q.operation, "insert");
+        assert_eq!(q.collection_name, "orders");
+    }
+
+    #[test]
+    fn test_detect_mongoose_with_duration() {
+        let msg = r#"Mongoose: sessions.find({ active: true }) (23ms)"#;
+        let q = detect_query(msg).unwrap();
+        assert_eq!(q.operation, "find");
+        assert_eq!(q.collection_name, "sessions");
+        assert_eq!(q.duration_ms, Some(23.0));
+    }
+
+    #[test]
+    fn test_no_detect_false_positive() {
+        let msg = "console.log('test message')";
+        assert!(detect_query(msg).is_none());
     }
 }

@@ -306,13 +306,31 @@
   flex-shrink: 0;
 }
 
-/* Source row where all errors are suppressed */
-.source-bar-item.all-suppressed {
+/* Suppressed indicator in source breakdown */
+.source-suppressed-badge {
+  font-size: 9px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  background: var(--bg-body);
+  border: 1px solid var(--border-light);
+  border-radius: 3px;
+  padding: 1px 5px;
+  flex-shrink: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+}
+
+/* Suppressed pattern items — dimmed but visible */
+.pattern-item.pattern-suppressed {
   opacity: 0.5;
 }
 
-/* Suppressed indicator in source breakdown */
-.source-suppressed-badge {
+.pattern-item.pattern-suppressed:hover {
+  opacity: 0.75;
+}
+
+.pattern-suppressed-badge {
   font-size: 9px;
   font-family: var(--font-mono);
   color: var(--text-muted);

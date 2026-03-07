@@ -35,8 +35,6 @@ var State = (function() {
     containers: [],
     // Suppressed insight patterns
     suppressed: JSON.parse(localStorage.getItem('dla_suppressed') || '[]'),
-    // Bypass suppression filtering (set when navigating from summary refs)
-    bypassSuppression: false,
   };
 
   function on(event, callback) {

@@ -152,9 +152,6 @@ var Panel = (function() {
     var from = new Date(ts.getTime() - 60000);
     var to = new Date(ts.getTime() + 60000);
 
-    // Bypass suppression filtering so referenced logs are visible
-    State.state.bypassSuppression = true;
-
     // Set search filters
     State.state.searchSource = source || '';
     State.state.searchTimeRange = 'custom';

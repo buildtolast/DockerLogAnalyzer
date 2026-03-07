@@ -42,19 +42,14 @@ var Logs = (function() {
 
     // Build rows using DocumentFragment for flicker-free rendering
     var frag = document.createDocumentFragment();
-    var hiddenCount = 0;
-
-    var bypass = State.state.bypassSuppression;
+    var suppressedCount = 0;
 
     for (var i = 0; i < results.entries.length; i++) {
       var entry = results.entries[i];
       var suppressed = isEntrySuppressed(entry);
 
-      // In normal mode, skip suppressed entries entirely
-      // In bypass mode (navigating from summary), show them with a badge
-      if (suppressed && !bypass) {
-        hiddenCount++;
-        continue;
+      if (suppressed) {
+        suppressedCount++;
       }
 
       var tr = document.createElement('tr');
@@ -117,11 +112,11 @@ var Logs = (function() {
     tbody.innerHTML = '';
     tbody.appendChild(frag);
 
-    // Update pagination (adjust total to reflect hidden entries)
-    updatePagination(results, hiddenCount);
+    // Update pagination with suppressed count info
+    updatePagination(results, suppressedCount);
   }
 
-  function updatePagination(results, hiddenCount) {
+  function updatePagination(results, suppressedCount) {
     var pageInfo = document.getElementById('page-info');
     var prevBtn = document.getElementById('page-prev');
     var nextBtn = document.getElementById('page-next');
@@ -132,8 +127,8 @@ var Logs = (function() {
     nextBtn.disabled = results.page >= results.pages;
 
     var countText = Utils.formatNumber(results.total) + ' results';
-    if (hiddenCount > 0) {
-      countText += ' (' + hiddenCount + ' suppressed)';
+    if (suppressedCount > 0) {
+      countText += ' (' + suppressedCount + ' suppressed)';
     }
     resultCount.textContent = countText;
   }

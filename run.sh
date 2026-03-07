@@ -253,6 +253,19 @@ generate_demo_logs() {
         "SSL handshake failed: certificate expired"
     )
 
+    # MongoDB query log patterns (operation, collection, filter)
+    local mongo_operations=("find" "findOne" "insertOne" "updateOne" "deleteOne" "aggregate" "countDocuments")
+    local mongo_collections=("users" "orders" "sessions" "products" "payments" "audit_logs" "notifications")
+    local mongo_filters=(
+        '{ "email": "user@example.com" }'
+        '{ "status": "active" }'
+        '{ "_id": ObjectId("507f1f77bcf86cd799439011") }'
+        '{ "created_at": { "$gte": ISODate() } }'
+        '{ "order_id": "ORD-12345" }'
+        '{ "user_id": 42, "active": true }'
+        '{ "type": "payment", "amount": { "$gt": 100 } }'
+    )
+
     sleep 3  # Wait for app to start
 
     echo "Demo log generator running (Ctrl+C to stop)..."
@@ -264,34 +277,49 @@ generate_demo_logs() {
         ts=$(date -u +"%Y-%m-%dT%H:%M:%S.000Z")
         local msg=""
 
-        case $level in
-            INFO|DEBUG)
-                local idx=$((RANDOM % ${#messages_info[@]}))
-                local tmpl=${messages_info[$idx]}
-                case $idx in
-                    0) msg=$(printf "$tmpl" $((RANDOM % 500 + 1))) ;;       # %dms
-                    2) msg=$(printf "$tmpl" $((RANDOM % 10000))) ;;         # user:%d
-                    3) msg=$(printf "$tmpl" $((RANDOM % 50)) $((RANDOM % 20))) ;;  # %d active, %d idle
-                    4) msg=$(printf "$tmpl" $((RANDOM % 1000 + 1))) ;;      # %d records
-                    5) msg=$(printf "$tmpl" $((RANDOM % 10000))) ;;         # user %d
-                    *) msg="$tmpl" ;;                                        # no substitution needed
-                esac
-                ;;
-            WARN)
-                local idx=$((RANDOM % ${#messages_warn[@]}))
-                local tmpl=${messages_warn[$idx]}
-                case $idx in
-                    0) msg=$(printf "$tmpl" $((RANDOM % 5000 + 100))) ;;    # %dms
-                    1) msg=$(printf "$tmpl" $((RANDOM % 50 + 30)) $((RANDOM % 50 + 50))) ;;  # %d/%d
-                    2) msg=$(printf "$tmpl" $((RANDOM % 5 + 1))) ;;         # attempt %d
-                    3) msg=$(printf "$tmpl" $((RANDOM % 40 + 60))) ;;       # %d/100
-                    4) msg=$(printf "$tmpl" $((RANDOM % 30 + 1))) ;;        # %d days
-                esac
-                ;;
-            ERROR)
-                msg=${messages_error[$((RANDOM % ${#messages_error[@]}))]}
-                ;;
-        esac
+        # ~20% chance of generating a MongoDB query log instead of a regular message
+        if (( RANDOM % 5 == 0 )); then
+            local op=${mongo_operations[$((RANDOM % ${#mongo_operations[@]}))]}
+            local coll=${mongo_collections[$((RANDOM % ${#mongo_collections[@]}))]}
+            local filt=${mongo_filters[$((RANDOM % ${#mongo_filters[@]}))]}
+            local dur=$((RANDOM % 500 + 1))
+            local fmt=$((RANDOM % 4))
+            case $fmt in
+                0) msg="db.${coll}.${op}(${filt}) took ${dur}ms" ; level="DEBUG" ;;
+                1) msg="command succeeded { ${op}: \"${coll}\", filter: ${filt} } took ${dur}ms" ; level="DEBUG" ;;
+                2) msg="MongoDB query: ${op} on collection '${coll}' took ${dur}ms" ; level="DEBUG" ;;
+                3) msg="Mongoose: ${coll}.${op}(${filt}) (${dur}ms)" ; level="DEBUG" ;;
+            esac
+        else
+            case $level in
+                INFO|DEBUG)
+                    local idx=$((RANDOM % ${#messages_info[@]}))
+                    local tmpl=${messages_info[$idx]}
+                    case $idx in
+                        0) msg=$(printf "$tmpl" $((RANDOM % 500 + 1))) ;;       # %dms
+                        2) msg=$(printf "$tmpl" $((RANDOM % 10000))) ;;         # user:%d
+                        3) msg=$(printf "$tmpl" $((RANDOM % 50)) $((RANDOM % 20))) ;;  # %d active, %d idle
+                        4) msg=$(printf "$tmpl" $((RANDOM % 1000 + 1))) ;;      # %d records
+                        5) msg=$(printf "$tmpl" $((RANDOM % 10000))) ;;         # user %d
+                        *) msg="$tmpl" ;;                                        # no substitution needed
+                    esac
+                    ;;
+                WARN)
+                    local idx=$((RANDOM % ${#messages_warn[@]}))
+                    local tmpl=${messages_warn[$idx]}
+                    case $idx in
+                        0) msg=$(printf "$tmpl" $((RANDOM % 5000 + 100))) ;;    # %dms
+                        1) msg=$(printf "$tmpl" $((RANDOM % 50 + 30)) $((RANDOM % 50 + 50))) ;;  # %d/%d
+                        2) msg=$(printf "$tmpl" $((RANDOM % 5 + 1))) ;;         # attempt %d
+                        3) msg=$(printf "$tmpl" $((RANDOM % 40 + 60))) ;;       # %d/100
+                        4) msg=$(printf "$tmpl" $((RANDOM % 30 + 1))) ;;        # %d days
+                    esac
+                    ;;
+                ERROR)
+                    msg=${messages_error[$((RANDOM % ${#messages_error[@]}))]}
+                    ;;
+            esac
+        fi
 
         echo "${ts} ${level} [${source}] ${msg}" >> "${LOG_DIR}/${source}.log"
 
