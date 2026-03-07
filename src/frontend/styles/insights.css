@@ -33,10 +33,12 @@
   background: var(--bg-body);
   transition: all var(--transition-fast);
   box-sizing: border-box;
+  cursor: pointer;
 }
 
 .insight-card:hover {
   border-color: var(--accent);
+  background: var(--bg-hover);
 }
 
 /* Severity colors */

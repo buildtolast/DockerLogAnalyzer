@@ -79,7 +79,7 @@ var Insights = (function() {
 
     var html = '';
 
-    // Wrapping grid of insight cards
+    // Wrapping grid of insight cards — each card is clickable to explore
     if (activeInsights.length > 0) {
       html += '<div class="insights-grid">';
       for (var j = 0; j < activeInsights.length; j++) {
@@ -90,7 +90,7 @@ var Insights = (function() {
                  : ins.severity === 'warning' ? '&#9888;'
                  : '&#10003;';
 
-        html += '<div class="insight-card ' + severityCls + '">';
+        html += '<div class="insight-card ' + severityCls + '" onclick="Insights.explore(' + idx + ')">';
         html += '<div class="insight-header">';
         html += '<span class="insight-icon">' + icon + '</span>';
         html += '<span class="insight-title">' + Utils.escapeHtml(ins.title) + '</span>';
@@ -98,19 +98,13 @@ var Insights = (function() {
         html += '<div class="insight-desc">' + Utils.escapeHtml(ins.description) + '</div>';
         html += '<div class="insight-actions">';
 
-        // "Explore" button — sets search filters and switches to search view
-        var hasAction = ins.source || ins.suggested_query || ins.suggested_level;
-        if (hasAction) {
-          html += '<button class="insight-action-btn" onclick="Insights.explore(' + idx + ')">Explore</button>';
-        }
-
         // "Summarize" button — triggers narrative summary for this insight
         if (ins.source) {
-          html += '<button class="insight-action-btn insight-action-summarize" onclick="Insights.summarize(' + idx + ')">Summarize</button>';
+          html += '<button class="insight-action-btn insight-action-summarize" onclick="event.stopPropagation();Insights.summarize(' + idx + ')">Summarize</button>';
         }
 
         // "Suppress" button (right-aligned via margin-left: auto in CSS)
-        html += '<button class="insight-action-btn insight-action-suppress" onclick="Insights.suppress(' + idx + ')" title="Suppress this insight">Suppress</button>';
+        html += '<button class="insight-action-btn insight-action-suppress" onclick="event.stopPropagation();Insights.suppress(' + idx + ')" title="Suppress this insight">Suppress</button>';
 
         html += '</div>';
         html += '</div>';
@@ -254,36 +248,39 @@ var Insights = (function() {
     if (index < 0 || index >= lastInsights.length) return;
     var ins = lastInsights[index];
 
-    // First explore to set the right filters and show the search view
-    explore(index);
+    // Show loading overlay immediately
+    showSummaryOverlay(null, ins);
 
-    // Then, after a brief delay to let the view switch, trigger a summary
-    setTimeout(function() {
-      var now = new Date();
-      var oneHourAgo = new Date(now.getTime() - 3600000);
+    var now = new Date();
+    var oneHourAgo = new Date(now.getTime() - 3600000);
 
-      var payload = {
-        from: oneHourAgo.toISOString(),
-        to: now.toISOString(),
-      };
-      if (ins.source) payload.sources = [ins.source];
-      if (ins.suggested_query) payload.query = ins.suggested_query;
+    var payload = {
+      from: oneHourAgo.toISOString(),
+      to: now.toISOString(),
+    };
+    if (ins.source) payload.sources = [ins.source];
+    if (ins.suggested_query) payload.query = ins.suggested_query;
 
-      var xhr = new XMLHttpRequest();
-      xhr.open('POST', '/api/summarize', true);
-      xhr.setRequestHeader('Content-Type', 'application/json');
-      xhr.onload = function() {
-        if (this.status === 200) {
-          try {
-            var result = JSON.parse(this.responseText);
-            showSummaryOverlay(result, ins);
-          } catch (e) {
-            console.error('Summary parse error:', e);
-          }
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/summarize', true);
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    xhr.onload = function() {
+      if (this.status === 200) {
+        try {
+          var result = JSON.parse(this.responseText);
+          showSummaryOverlay(result, ins);
+        } catch (e) {
+          console.error('Summary parse error:', e);
+          showSummaryOverlay({ summary_text: 'Error parsing summary response.' }, ins);
         }
-      };
-      xhr.send(JSON.stringify(payload));
-    }, 300);
+      } else {
+        showSummaryOverlay({ summary_text: 'Summary request failed (HTTP ' + this.status + '). The server may not have an API key configured, or there may be no logs in this time window.' }, ins);
+      }
+    };
+    xhr.onerror = function() {
+      showSummaryOverlay({ summary_text: 'Network error — could not reach the server.' }, ins);
+    };
+    xhr.send(JSON.stringify(payload));
   }
 
   function showSummaryOverlay(result, insight) {
@@ -306,6 +303,20 @@ var Insights = (function() {
     html += '<button class="panel-close-btn" onclick="Insights.closeOverlay()">&times;</button>';
     html += '</div>';
     html += '</div>';
+
+    // Loading state
+    if (!result) {
+      html += '<div class="panel-summary-text">';
+      html += '<p style="color:var(--text-muted);">Generating summary...</p>';
+      html += '</div>';
+      html += '</div>';
+      overlay.innerHTML = html;
+      overlay.addEventListener('click', function(e) {
+        if (e.target === overlay) Insights.closeOverlay();
+      });
+      document.body.appendChild(overlay);
+      return;
+    }
 
     // Render narrative text
     var text = result.summary_text || 'No summary available';
