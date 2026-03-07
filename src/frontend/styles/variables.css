@@ -8,9 +8,9 @@
   --bg-input: #0d1117;
 
   /* Text */
-  --text-primary: #e6edf3;
-  --text-secondary: #8b949e;
-  --text-muted: #6e7681;
+  --text-primary: #f0f6fc;
+  --text-secondary: #b1bac4;
+  --text-muted: #8b949e;
   --text-inverse: #0d1117;
 
   /* Accent */
@@ -25,18 +25,18 @@
   --level-warn-bg: #3d2e00;
   --level-info: #58a6ff;
   --level-info-bg: #12283a;
-  --level-debug: #8b949e;
+  --level-debug: #adbac7;
   --level-debug-bg: #1c2128;
-  --level-trace: #6e7681;
+  --level-trace: #8b949e;
   --level-trace-bg: #161b22;
   --level-fatal: #ff7b72;
   --level-fatal-bg: #4a1215;
-  --level-unknown: #6e7681;
+  --level-unknown: #8b949e;
   --level-unknown-bg: #161b22;
 
   /* Borders */
-  --border: #30363d;
-  --border-light: #21262d;
+  --border: #373e47;
+  --border-light: #2d333b;
 
   /* Semantic */
   --success: #3fb950;
