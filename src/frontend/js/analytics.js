@@ -122,14 +122,22 @@ var Analytics = (function() {
     }
 
     var html = '';
+    var hasAnyErrors = false;
     for (var j = 0; j < snapshots.length; j++) {
       var s = snapshots[j];
+      if ((s.error_count || 0) === 0) continue; // skip sources with no errors
+      hasAnyErrors = true;
       var pct = maxErrors > 0 ? ((s.error_count || 0) / maxErrors * 100) : 0;
       html += '<div class="source-bar-item">';
       html += '<span class="source-bar-name" style="color:' + Utils.sourceColor(s.source) + '">' + Utils.escapeHtml(s.source) + '</span>';
       html += '<div class="source-bar-track"><div class="source-bar-fill error" style="width:' + pct + '%"></div></div>';
       html += '<span class="source-bar-count">' + Utils.formatNumber(s.error_count) + ' err</span>';
       html += '</div>';
+    }
+
+    if (!hasAnyErrors) {
+      container.innerHTML = '<p style="color:var(--success);font-size:var(--font-size-sm);">No errors across any source</p>';
+      return;
     }
 
     container.innerHTML = html;
