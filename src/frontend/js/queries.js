@@ -146,11 +146,14 @@ var Queries = (function() {
       var durCls = durationClass(dur);
       var ts = q.timestamp ? new Date(q.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
 
+      // Show extracted query body if available, otherwise fall back to full query text
+      var displayQuery = q.query_body || q.query_text || '';
+
       html += '<div class="pattern-item" onclick="Queries.showQueryDetail(' + i + ')">';
       html += '<span class="query-duration-badge ' + durCls + '">' + dur + 'ms</span>';
       html += '<span class="query-operation-badge">' + Utils.escapeHtml(q.operation) + '</span>';
       html += '<span class="pattern-source" style="color:' + Utils.sourceColor(q.collection_name) + '">' + Utils.escapeHtml(q.collection_name) + '</span>';
-      html += '<span class="pattern-text">' + Utils.escapeHtml(truncateQuery(q.query_text, 120)) + '</span>';
+      html += '<span class="pattern-text" style="font-family:var(--font-mono);font-size:var(--font-size-xs);">' + Utils.escapeHtml(truncateQuery(displayQuery, 120)) + '</span>';
       if (ts) {
         html += '<span class="pattern-count" style="font-size:10px;color:var(--text-muted)">' + ts + '</span>';
       }

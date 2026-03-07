@@ -319,17 +319,37 @@ var Panel = (function() {
     html += '<span class="panel-field-value">' + Utils.escapeHtml(q.timestamp ? Utils.formatTimestampFull(q.timestamp) : '') + '</span></div>';
     html += '</div>';
 
-    // Full query text
+    // Extracted query body (filter/document)
+    if (q.query_body) {
+      html += '<div class="panel-section">';
+      html += '<div class="panel-section-title">Query Filter</div>';
+      html += '<div class="panel-message" style="user-select:text;cursor:text;font-family:var(--font-mono);font-size:var(--font-size-xs);">' + Utils.escapeHtml(q.query_body) + '</div>';
+      html += '</div>';
+    }
+
+    // Query shape (normalized)
+    if (q.query_shape) {
+      html += '<div class="panel-section">';
+      html += '<div class="panel-section-title">Query Shape</div>';
+      html += '<div class="panel-message" style="user-select:text;cursor:text;font-family:var(--font-mono);font-size:var(--font-size-xs);color:var(--text-muted);">' + Utils.escapeHtml(q.query_shape) + '</div>';
+      html += '</div>';
+    }
+
+    // Full query text (collapsed)
     html += '<div class="panel-section">';
-    html += '<div class="panel-section-title">Query Text</div>';
-    html += '<div class="panel-message" style="user-select:text;cursor:text;">' + Utils.escapeHtml(q.query_text || '') + '</div>';
+    html += '<div class="panel-section-title">Full Log Line</div>';
+    html += '<div class="panel-message" style="user-select:text;cursor:text;font-size:var(--font-size-xs);color:var(--text-muted);">' + Utils.escapeHtml(q.query_text || q.raw_line || '') + '</div>';
     html += '</div>';
 
-    // Raw line
-    if (q.raw_line && q.raw_line !== q.query_text) {
+    // Explain plan section (only if query_body is available)
+    if (q.query_body) {
       html += '<div class="panel-section">';
-      html += '<div class="panel-section-title">Raw Line</div>';
-      html += '<div class="panel-message" style="user-select:text;cursor:text;">' + Utils.escapeHtml(q.raw_line) + '</div>';
+      html += '<div class="panel-section-title">Explain Plan</div>';
+      var escapedCollection = Utils.escapeHtml(q.collection_name || '').replace(/'/g, "\\'");
+      var escapedBody = Utils.escapeHtml(q.query_body).replace(/'/g, "\\'").replace(/"/g, '&quot;');
+      var escapedOp = Utils.escapeHtml(q.operation || '').replace(/'/g, "\\'");
+      html += '<button class="panel-summary-btn" onclick="Panel.requestExplain(\'' + escapedCollection + '\', \'' + escapedBody + '\', \'' + escapedOp + '\')">Run Explain Plan</button>';
+      html += '<div id="panel-explain-result"></div>';
       html += '</div>';
     }
 
