@@ -60,6 +60,8 @@ var Logs = (function() {
       tbody.innerHTML = '';
       emptyState.style.display = 'flex';
       pagination.style.display = 'none';
+      var summaryEl = document.getElementById('search-summary');
+      if (summaryEl) summaryEl.style.display = 'none';
       return;
     }
 
@@ -152,6 +154,11 @@ var Logs = (function() {
 
     // Update pagination with suppressed count info
     updatePagination(results, suppressedCount);
+
+    // Auto-fetch summary on page 1
+    if (results.page === 1 && results.total > 0) {
+      fetchSummary();
+    }
   }
 
   function updatePagination(results, suppressedCount) {
@@ -196,7 +203,82 @@ var Logs = (function() {
     State.setSuppressed(suppressed);
   }
 
+  // ─── Inline summary ───────────────────────────────────────
+  var summaryRequest = null;
+  var lastSummaryKey = '';
+
+  function fetchSummary() {
+    var summaryEl = document.getElementById('search-summary');
+    if (!summaryEl) return;
+
+    // Build a cache key from current search params so we don't re-fetch
+    var sq = State.state.searchQuery || '';
+    var timeRange = State.state.searchTimeRange || '1h';
+    var cacheKey = sq + '|' + timeRange;
+    if (cacheKey === lastSummaryKey) return; // already showing this summary
+    lastSummaryKey = cacheKey;
+
+    // Abort previous
+    if (summaryRequest) { summaryRequest.abort(); summaryRequest = null; }
+
+    // Compute time window
+    var now = new Date();
+    var from = Utils.timeRangeToDate(timeRange) || new Date(now.getTime() - 3600000);
+
+    var payload = {
+      from: from.toISOString(),
+      to: now.toISOString(),
+    };
+    if (sq) payload.query = sq;
+
+    summaryEl.style.display = 'block';
+    summaryEl.innerHTML = '<span class="search-summary-loading">Generating summary\u2026</span>';
+
+    summaryRequest = new XMLHttpRequest();
+    summaryRequest.open('POST', '/api/summarize', true);
+    summaryRequest.setRequestHeader('Content-Type', 'application/json');
+    summaryRequest.onload = function() {
+      summaryRequest = null;
+      if (this.status === 200) {
+        try {
+          var result = JSON.parse(this.responseText);
+          renderInlineSummary(summaryEl, result);
+        } catch (e) {
+          summaryEl.style.display = 'none';
+        }
+      } else {
+        summaryEl.style.display = 'none';
+      }
+    };
+    summaryRequest.onerror = function() {
+      summaryRequest = null;
+      summaryEl.style.display = 'none';
+    };
+    summaryRequest.send(JSON.stringify(payload));
+  }
+
+  function renderInlineSummary(el, result) {
+    var text = result.summary_text || '';
+    if (!text) { el.style.display = 'none'; return; }
+
+    var paragraphs = text.split('\n\n');
+    var html = '<div class="search-summary-content">';
+    for (var i = 0; i < paragraphs.length; i++) {
+      html += '<p>' + Utils.escapeHtml(paragraphs[i]) + '</p>';
+    }
+    html += '</div>';
+    html += '<button class="search-summary-close" onclick="Logs.closeSummary()" title="Dismiss">&times;</button>';
+    el.innerHTML = html;
+    el.style.display = 'flex';
+  }
+
+  function closeSummary() {
+    var el = document.getElementById('search-summary');
+    if (el) { el.style.display = 'none'; lastSummaryKey = ''; }
+  }
+
   return {
     renderTable: renderTable,
+    closeSummary: closeSummary,
   };
 })();
