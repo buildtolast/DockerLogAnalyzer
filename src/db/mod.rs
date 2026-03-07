@@ -19,6 +19,7 @@ pub async fn init_database(uri: &str, db_name: &str) -> Result<Database, mongodb
 }
 
 async fn ensure_indexes(db: &Database) -> Result<(), mongodb::error::Error> {
+    // ─── log_entries ─────────────────────────────────────────────
     let log_entries = db.collection::<mongodb::bson::Document>("log_entries");
 
     // Timestamp index (descending for recent-first queries)
@@ -42,6 +43,39 @@ async fn ensure_indexes(db: &Database) -> Result<(), mongodb::error::Error> {
             .build()
     ).await?;
 
+    // Compound: source + timestamp — analytics, patterns, summarization, query detection
+    // Covers: compute_analytics (source + timestamp range), get_logs_for_window (timestamp + source),
+    //         search_logs (source + timestamp sort)
+    log_entries.create_index(
+        IndexModel::builder()
+            .keys(doc! { "source": 1, "timestamp": -1 })
+            .build()
+    ).await?;
+
+    // Compound: source + timestamp + level — top patterns query
+    // Covers: get_top_patterns (source + timestamp range + level $in ["ERROR","WARN","FATAL"])
+    log_entries.create_index(
+        IndexModel::builder()
+            .keys(doc! { "source": 1, "timestamp": -1, "level": 1 })
+            .build()
+    ).await?;
+
+    // Compound: source + ingested_at — query detector scan
+    // Covers: scan_logs_for_queries (source + ingested_at range)
+    log_entries.create_index(
+        IndexModel::builder()
+            .keys(doc! { "source": 1, "ingested_at": -1 })
+            .build()
+    ).await?;
+
+    // Compound: level + timestamp — search filtered by level with time sort
+    // Covers: search_logs (level filter + timestamp sort), pattern breakdown (level + timestamp)
+    log_entries.create_index(
+        IndexModel::builder()
+            .keys(doc! { "level": 1, "timestamp": -1 })
+            .build()
+    ).await?;
+
     // Text index on message for full-text search
     log_entries.create_index(
         IndexModel::builder()
@@ -62,7 +96,7 @@ async fn ensure_indexes(db: &Database) -> Result<(), mongodb::error::Error> {
             .build()
     ).await?;
 
-    // Analytics snapshots indexes
+    // ─── analytics_snapshots ─────────────────────────────────────
     let analytics = db.collection::<mongodb::bson::Document>("analytics_snapshots");
     analytics.create_index(
         IndexModel::builder()
@@ -72,6 +106,44 @@ async fn ensure_indexes(db: &Database) -> Result<(), mongodb::error::Error> {
     analytics.create_index(
         IndexModel::builder()
             .keys(doc! { "source": 1, "computed_at": -1 })
+            .build()
+    ).await?;
+
+    // ─── detected_queries ────────────────────────────────────────
+    let detected_queries = db.collection::<mongodb::bson::Document>("detected_queries");
+
+    // Primary time range filter — every query on this collection filters by timestamp
+    detected_queries.create_index(
+        IndexModel::builder()
+            .keys(doc! { "timestamp": -1 })
+            .build()
+    ).await?;
+
+    // Compound: timestamp + source + operation — filtered query listing
+    // Covers: get_detected_queries (timestamp range + optional source + optional operation)
+    detected_queries.create_index(
+        IndexModel::builder()
+            .keys(doc! { "timestamp": -1, "source": 1, "operation": 1 })
+            .build()
+    ).await?;
+
+    // Compound: timestamp + duration_ms — slow query sorting
+    // Covers: get_query_analytics slow query pipeline ($match timestamp, $sort duration_ms desc)
+    detected_queries.create_index(
+        IndexModel::builder()
+            .keys(doc! { "timestamp": -1, "duration_ms": -1 })
+            .build()
+    ).await?;
+
+    // TTL index on ingested_at for automatic retention (30 days, matching log_entries)
+    detected_queries.create_index(
+        IndexModel::builder()
+            .keys(doc! { "ingested_at": 1 })
+            .options(
+                IndexOptions::builder()
+                    .expire_after(std::time::Duration::from_secs(30 * 24 * 3600))
+                    .build()
+            )
             .build()
     ).await?;
 
