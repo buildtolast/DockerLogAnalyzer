@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use chrono::{DateTime, Utc, Timelike};
 
+use crate::analyzer::patterns::normalize_message as normalize_pattern;
 use crate::models::{LogEntry, LogLevel, LogReference};
 
 /// Result of local narrative generation
@@ -9,9 +10,139 @@ pub struct NarrativeResult {
     pub references: Vec<LogReference>,
 }
 
+/// Error category for high-level grouping
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum ErrorCategory {
+    Connectivity,
+    Timeout,
+    Authentication,
+    ResourceExhaustion,
+    NotFound,
+    ApplicationCrash,
+    Storage,
+    Permission,
+    General,
+}
+
+impl ErrorCategory {
+    fn label(&self) -> &'static str {
+        match self {
+            Self::Connectivity => "connectivity issues",
+            Self::Timeout => "request timeouts",
+            Self::Authentication => "authentication failures",
+            Self::ResourceExhaustion => "resource exhaustion",
+            Self::NotFound => "missing resource errors",
+            Self::ApplicationCrash => "application errors",
+            Self::Storage => "storage problems",
+            Self::Permission => "permission errors",
+            Self::General => "errors",
+        }
+    }
+
+    fn action_hint(&self) -> &'static str {
+        match self {
+            Self::Connectivity => "Check network connectivity and whether the target service is running",
+            Self::Timeout => "Investigate slow downstream services or increase timeout thresholds",
+            Self::Authentication => "Verify credentials and token expiry",
+            Self::ResourceExhaustion => "Check memory, connection pool, and thread pool limits",
+            Self::NotFound => "Verify endpoint URLs and resource availability",
+            Self::ApplicationCrash => "Check application logs for stack traces and debug details",
+            Self::Storage => "Check disk space and storage quotas",
+            Self::Permission => "Review access policies and service account permissions",
+            Self::General => "Review the error details for root cause",
+        }
+    }
+}
+
+/// Classify an error message into a high-level category
+fn classify_error(msg: &str) -> ErrorCategory {
+    let lower = msg.to_lowercase();
+
+    if lower.contains("connection refused")
+        || lower.contains("connect error")
+        || lower.contains("connection reset")
+        || lower.contains("connection closed")
+        || lower.contains("broken pipe")
+        || lower.contains("no route to host")
+        || lower.contains("network unreachable")
+        || lower.contains("dns resolution")
+        || lower.contains("econnrefused")
+        || lower.contains("econnreset")
+    {
+        ErrorCategory::Connectivity
+    } else if lower.contains("timeout")
+        || lower.contains("timed out")
+        || lower.contains("deadline exceeded")
+        || lower.contains("request took too long")
+        || lower.contains("gateway timeout")
+        || lower.contains("504")
+    {
+        ErrorCategory::Timeout
+    } else if lower.contains("unauthorized")
+        || lower.contains("unauthenticated")
+        || lower.contains("forbidden")
+        || lower.contains("invalid token")
+        || lower.contains("token expired")
+        || lower.contains("invalid credentials")
+        || lower.contains("401")
+        || lower.contains("403")
+    {
+        ErrorCategory::Authentication
+    } else if lower.contains("out of memory")
+        || lower.contains("pool exhausted")
+        || lower.contains("too many")
+        || lower.contains("resource limit")
+        || lower.contains("thread pool")
+        || lower.contains("file descriptor")
+        || lower.contains("oom")
+        || lower.contains("heap space")
+    {
+        ErrorCategory::ResourceExhaustion
+    } else if lower.contains("not found")
+        || lower.contains("404")
+        || lower.contains("no such")
+        || lower.contains("does not exist")
+    {
+        ErrorCategory::NotFound
+    } else if lower.contains("panic")
+        || lower.contains("fatal")
+        || lower.contains("segfault")
+        || lower.contains("core dump")
+        || lower.contains("nullpointerexception")
+        || lower.contains("stack overflow")
+        || lower.contains("unhandled exception")
+    {
+        ErrorCategory::ApplicationCrash
+    } else if lower.contains("disk")
+        || lower.contains("no space")
+        || lower.contains("storage")
+        || lower.contains("enospc")
+    {
+        ErrorCategory::Storage
+    } else if lower.contains("permission denied")
+        || lower.contains("access denied")
+        || lower.contains("not permitted")
+    {
+        ErrorCategory::Permission
+    } else {
+        ErrorCategory::General
+    }
+}
+
+/// Information about a group of similar errors
+struct PatternInfo {
+    category: ErrorCategory,
+    count: usize,
+    sources: Vec<String>,
+    first_seen: DateTime<Utc>,
+    last_seen: DateTime<Utc>,
+    example_message: String,
+    _representative_entry: usize, // index into entries
+}
+
 /// Generate a plain-English narrative summary from log entries without any AI API.
-/// Groups entries by time, detects error clusters, identifies patterns, and produces
-/// chronological English prose describing what happened.
+/// Produces high-level, abstract prose that describes what's happening in the system
+/// rather than listing individual log lines.
 pub fn generate_narrative(entries: &[LogEntry], query: Option<&str>) -> NarrativeResult {
     if entries.is_empty() {
         return NarrativeResult {
@@ -27,266 +158,316 @@ pub fn generate_narrative(entries: &[LogEntry], query: Option<&str>) -> Narrativ
     let first_ts = entries.first().unwrap().timestamp;
     let last_ts = entries.last().unwrap().timestamp;
 
-    // Count by level
-    let mut level_counts: HashMap<&str, usize> = HashMap::new();
-    let mut source_counts: HashMap<&str, usize> = HashMap::new();
-    for entry in entries {
-        *level_counts.entry(entry.level.as_str()).or_insert(0) += 1;
-        *source_counts.entry(entry.source.as_str()).or_insert(0) += 1;
+    // Count by level and source
+    let mut source_set: Vec<String> = Vec::new();
+    let mut error_entries: Vec<(usize, &LogEntry)> = Vec::new();
+    let mut warn_entries: Vec<&LogEntry> = Vec::new();
+    let mut error_count = 0usize;
+    let mut warn_count = 0usize;
+    let mut source_error_counts: HashMap<String, usize> = HashMap::new();
+
+    for (i, entry) in entries.iter().enumerate() {
+        if !source_set.contains(&entry.source) {
+            source_set.push(entry.source.clone());
+        }
+        match entry.level {
+            LogLevel::Error | LogLevel::Fatal => {
+                error_count += 1;
+                error_entries.push((i, entry));
+                *source_error_counts.entry(entry.source.clone()).or_insert(0) += 1;
+            }
+            LogLevel::Warn => {
+                warn_count += 1;
+                warn_entries.push(entry);
+            }
+            _ => {}
+        }
     }
 
-    let error_count = level_counts.get("ERROR").copied().unwrap_or(0)
-        + level_counts.get("FATAL").copied().unwrap_or(0);
-    let warn_count = level_counts.get("WARN").copied().unwrap_or(0);
-    let info_count = level_counts.get("INFO").copied().unwrap_or(0);
-
-    // === Paragraph 1: Overview ===
-    let time_range = format_time_range(first_ts, last_ts);
-    let source_list: Vec<&str> = source_counts.keys().copied().collect();
-
-    let overview = if let Some(q) = query {
-        format!(
-            "Between {}, {} log entries matching \"{}\" were recorded across {}.",
-            time_range, total, q, format_sources(&source_list)
-        )
+    let duration_mins = (last_ts - first_ts).num_minutes();
+    let duration_str = if duration_mins < 1 {
+        "under a minute".to_string()
+    } else if duration_mins == 1 {
+        "1 minute".to_string()
+    } else if duration_mins < 60 {
+        format!("{} minutes", duration_mins)
     } else {
-        format!(
-            "Between {}, {} log entries were recorded across {}.",
-            time_range, total, format_sources(&source_list)
-        )
+        let hours = duration_mins / 60;
+        let mins = duration_mins % 60;
+        if mins == 0 {
+            format!("{} hour{}", hours, if hours > 1 { "s" } else { "" })
+        } else {
+            format!("{} hour{} {} min", hours, if hours > 1 { "s" } else { "" }, mins)
+        }
     };
 
-    let level_summary = if error_count > 0 && warn_count > 0 {
-        format!(
-            " Of these, {} were errors, {} were warnings, and {} were informational.",
-            error_count, warn_count, info_count
-        )
-    } else if error_count > 0 {
-        format!(" Of these, {} were errors and {} were informational.", error_count, info_count)
-    } else if warn_count > 0 {
-        format!(" Of these, {} were warnings and {} were informational.", warn_count, info_count)
+    // === Paragraph 1: High-level situation assessment ===
+    let situation = if error_count == 0 && warn_count == 0 {
+        if let Some(q) = query {
+            format!(
+                "Across {} log entries matching \"{}\" over the past {}, all {} report normal activity with no errors or warnings.",
+                total, q, duration_str, format_sources(&source_set)
+            )
+        } else {
+            format!(
+                "Over the past {}, {} processed {} log entries with no errors or warnings. All services appear healthy.",
+                duration_str, format_sources(&source_set), total
+            )
+        }
     } else {
-        format!(" All {} entries were informational or debug level.", total)
+        let severity = if error_count > total / 3 {
+            "significant issues"
+        } else if error_count > total / 10 {
+            "some issues"
+        } else if error_count > 0 {
+            "occasional errors"
+        } else {
+            "elevated warnings"
+        };
+
+        let affected = if source_error_counts.len() > 1 {
+            format!("{} services are affected", source_error_counts.len())
+        } else if let Some(src) = source_error_counts.keys().next() {
+            format!("{} is the primary service affected", src)
+        } else {
+            "multiple services show warnings".to_string()
+        };
+
+        if let Some(q) = query {
+            format!(
+                "Logs matching \"{}\" show {} — {} over the past {}. {} error{} and {} warning{} detected across {} entries.",
+                q, severity, affected, duration_str,
+                error_count, if error_count != 1 { "s" } else { "" },
+                warn_count, if warn_count != 1 { "s" } else { "" },
+                total
+            )
+        } else {
+            format!(
+                "The system is experiencing {} — {} over the past {}. {} error{} and {} warning{} detected across {} entries.",
+                severity, affected, duration_str,
+                error_count, if error_count != 1 { "s" } else { "" },
+                warn_count, if warn_count != 1 { "s" } else { "" },
+                total
+            )
+        }
     };
+    paragraphs.push(situation);
 
-    paragraphs.push(format!("{}{}", overview, level_summary));
+    // === Paragraph 2: What's going wrong — grouped by category ===
+    if !error_entries.is_empty() {
+        // Group errors by normalized pattern
+        let mut pattern_groups: HashMap<String, PatternInfo> = HashMap::new();
+        let mut pattern_order: Vec<String> = Vec::new();
 
-    // === Paragraph 2: Chronological narrative of notable events ===
-    // Group entries into time buckets (1-minute windows)
-    let timeline = build_timeline(entries);
-    let mut narrative_parts: Vec<String> = Vec::new();
+        for (idx, entry) in &error_entries {
+            let first_line = entry.message.split('\n').next().unwrap_or("");
+            let normalized = normalize_pattern(first_line);
+            let category = classify_error(&entry.message);
 
-    for bucket in &timeline {
-        let bucket_errors: Vec<&LogEntry> = bucket.entries.iter()
-            .filter(|e| matches!(e.level, LogLevel::Error | LogLevel::Fatal))
-            .copied()
-            .collect();
-        let bucket_warns: Vec<&LogEntry> = bucket.entries.iter()
-            .filter(|e| matches!(e.level, LogLevel::Warn))
-            .copied()
-            .collect();
+            let info = pattern_groups.entry(normalized.clone()).or_insert_with(|| {
+                pattern_order.push(normalized.clone());
+                PatternInfo {
+                    category,
+                    count: 0,
+                    sources: Vec::new(),
+                    first_seen: entry.timestamp,
+                    last_seen: entry.timestamp,
+                    example_message: first_line.to_string(),
+                    _representative_entry: *idx,
+                }
+            });
+            info.count += 1;
+            info.last_seen = entry.timestamp;
+            if !info.sources.contains(&entry.source) {
+                info.sources.push(entry.source.clone());
+            }
+        }
 
-        let time_str = format_clock_time(bucket.start);
+        // Group patterns by category for high-level description
+        let mut category_groups: HashMap<ErrorCategory, Vec<&PatternInfo>> = HashMap::new();
+        let mut cat_order: Vec<ErrorCategory> = Vec::new();
+        for key in &pattern_order {
+            let info = &pattern_groups[key];
+            let group = category_groups.entry(info.category.clone()).or_insert_with(|| {
+                cat_order.push(info.category.clone());
+                Vec::new()
+            });
+            group.push(info);
+        }
 
-        if !bucket_errors.is_empty() {
-            // Describe error events
-            let error_sources = unique_sources(&bucket_errors);
-            let first_error = bucket_errors[0];
+        // Sort categories by total error count (descending)
+        cat_order.sort_by(|a, b| {
+            let count_a: usize = category_groups[a].iter().map(|p| p.count).sum();
+            let count_b: usize = category_groups[b].iter().map(|p| p.count).sum();
+            count_b.cmp(&count_a)
+        });
 
-            if bucket_errors.len() == 1 {
-                narrative_parts.push(format!(
-                    "At {}, an error occurred in {}: {}",
-                    time_str, first_error.source, first_error.message
-                ));
-                references.push(LogReference {
-                    timestamp: first_error.timestamp,
-                    source: first_error.source.clone(),
-                    level: first_error.level.as_str().to_string(),
-                    message: first_error.message.clone(),
-                });
-            } else {
-                // Group similar errors
-                let groups = group_by_message(&bucket_errors);
-                if groups.len() == 1 {
-                    let (msg, count) = groups.first().unwrap();
-                    narrative_parts.push(format!(
-                        "At {}, {} repeated errors appeared in {}: {}",
-                        time_str, count, format_sources(&error_sources), msg
-                    ));
-                } else {
-                    narrative_parts.push(format!(
-                        "At {}, {} errors occurred across {}.",
-                        time_str, bucket_errors.len(), format_sources(&error_sources)
-                    ));
-                    for (msg, count) in &groups {
-                        if *count > 1 {
-                            narrative_parts.push(format!("  {} occurred {} times.", msg, count));
-                        } else {
-                            narrative_parts.push(format!("  {}", msg));
-                        }
+        let mut issue_parts: Vec<String> = Vec::new();
+
+        for cat in &cat_order {
+            let patterns = &category_groups[cat];
+            let total_in_cat: usize = patterns.iter().map(|p| p.count).sum();
+            let mut all_sources: Vec<String> = Vec::new();
+            for p in patterns {
+                for s in &p.sources {
+                    if !all_sources.contains(s) {
+                        all_sources.push(s.clone());
                     }
                 }
-                // Add first error as reference
-                references.push(LogReference {
-                    timestamp: first_error.timestamp,
-                    source: first_error.source.clone(),
-                    level: first_error.level.as_str().to_string(),
-                    message: first_error.message.clone(),
-                });
             }
-        } else if !bucket_warns.is_empty() && bucket_warns.len() >= 3 {
-            // Only mention warnings if there's a cluster
-            let warn_sources = unique_sources(&bucket_warns);
-            let first_warn = bucket_warns[0];
-            narrative_parts.push(format!(
-                "At {}, {} warnings appeared in {}: {}",
-                time_str, bucket_warns.len(), format_sources(&warn_sources),
-                first_warn.message
-            ));
+
+            // Add references for the most significant pattern in each category
+            let top_pattern = patterns.iter().max_by_key(|p| p.count).unwrap();
             references.push(LogReference {
-                timestamp: first_warn.timestamp,
-                source: first_warn.source.clone(),
-                level: first_warn.level.as_str().to_string(),
-                message: first_warn.message.clone(),
+                timestamp: top_pattern.first_seen,
+                source: top_pattern.sources.first().cloned().unwrap_or_default(),
+                level: "ERROR".to_string(),
+                message: top_pattern.example_message.clone(),
             });
-        }
-    }
 
-    if !narrative_parts.is_empty() {
-        paragraphs.push(narrative_parts.join(" "));
-    }
+            let source_str = format_sources(&all_sources);
+            let cat_label = cat.label();
 
-    // === Paragraph 3: Error pattern analysis ===
-    let all_errors: Vec<&LogEntry> = entries.iter()
-        .filter(|e| matches!(e.level, LogLevel::Error | LogLevel::Fatal))
-        .collect();
+            if patterns.len() == 1 {
+                // Single pattern in this category — describe it concisely
+                let p = patterns[0];
+                let time_info = if p.first_seen == p.last_seen {
+                    format!("at {}", format_clock_time(p.first_seen))
+                } else {
+                    format!("since {}", format_clock_time(p.first_seen))
+                };
 
-    if !all_errors.is_empty() {
-        let error_patterns = group_by_message(&all_errors);
-        let mut pattern_parts: Vec<String> = Vec::new();
-
-        // Sort by count descending
-        let mut sorted_patterns: Vec<(&str, usize)> = error_patterns.iter()
-            .map(|(msg, count)| (msg.as_str(), *count))
-            .collect();
-        sorted_patterns.sort_by(|a, b| b.1.cmp(&a.1));
-
-        for (msg, count) in sorted_patterns.iter().take(5) {
-            if *count > 1 {
-                // Find first and last occurrence
-                let first_occ = all_errors.iter()
-                    .find(|e| normalize_message(&e.message) == *msg)
-                    .unwrap();
-                let last_occ = all_errors.iter().rev()
-                    .find(|e| normalize_message(&e.message) == *msg)
-                    .unwrap();
-
-                if first_occ.timestamp != last_occ.timestamp {
-                    pattern_parts.push(format!(
-                        "\"{}\" appeared {} times, first at {} and last at {} in {}.",
-                        msg, count,
-                        format_clock_time(first_occ.timestamp),
-                        format_clock_time(last_occ.timestamp),
-                        first_occ.source
+                if p.count == 1 {
+                    issue_parts.push(format!(
+                        "{} in {} — a single {} occurrence {}.",
+                        capitalize(cat_label), source_str, cat_label.trim_end_matches('s'), time_info
                     ));
                 } else {
-                    pattern_parts.push(format!(
-                        "\"{}\" appeared {} times in {} at {}.",
-                        msg, count, first_occ.source,
-                        format_clock_time(first_occ.timestamp)
+                    issue_parts.push(format!(
+                        "{} in {} — {} occurrences {}.",
+                        capitalize(cat_label), source_str, total_in_cat, time_info
                     ));
                 }
+            } else {
+                // Multiple patterns in this category
+                let earliest = patterns.iter().map(|p| p.first_seen).min().unwrap();
+                issue_parts.push(format!(
+                    "{} in {} — {} distinct error patterns ({} total occurrences) since {}.",
+                    capitalize(cat_label), source_str, patterns.len(), total_in_cat,
+                    format_clock_time(earliest)
+                ));
             }
         }
 
-        // Single-occurrence errors
-        let singles: Vec<&&LogEntry> = all_errors.iter()
-            .filter(|e| {
-                let norm = normalize_message(&e.message);
-                sorted_patterns.iter().any(|(msg, count)| *msg == norm && *count == 1)
-            })
+        if !issue_parts.is_empty() {
+            paragraphs.push(issue_parts.join(" "));
+        }
+
+        // === Paragraph 3: Trend analysis ===
+        // Split the time range into halves and compare error rates
+        let midpoint = first_ts + (last_ts - first_ts) / 2;
+        let first_half_errors = error_entries.iter().filter(|(_, e)| e.timestamp <= midpoint).count();
+        let second_half_errors = error_entries.iter().filter(|(_, e)| e.timestamp > midpoint).count();
+
+        // Check for cascading — did errors spread to new services over time?
+        let early_sources: Vec<&str> = error_entries.iter()
+            .filter(|(_, e)| e.timestamp <= midpoint)
+            .map(|(_, e)| e.source.as_str())
+            .collect::<std::collections::HashSet<_>>()
+            .into_iter().collect();
+        let late_sources: Vec<&str> = error_entries.iter()
+            .filter(|(_, e)| e.timestamp > midpoint)
+            .map(|(_, e)| e.source.as_str())
+            .collect::<std::collections::HashSet<_>>()
+            .into_iter().collect();
+        let new_sources: Vec<&&str> = late_sources.iter()
+            .filter(|s| !early_sources.contains(*s))
             .collect();
 
-        if !singles.is_empty() && singles.len() <= 3 {
-            for entry in &singles {
-                pattern_parts.push(format!(
-                    "A single \"{}\" error was logged in {} at {}.",
-                    entry.message, entry.source, format_clock_time(entry.timestamp)
-                ));
-            }
-        } else if !singles.is_empty() {
-            pattern_parts.push(format!(
-                "{} other distinct errors each appeared once.",
-                singles.len()
+        let mut trend_parts: Vec<String> = Vec::new();
+
+        if second_half_errors > first_half_errors * 2 && first_half_errors > 0 {
+            trend_parts.push("Error rate is increasing — the situation appears to be getting worse.".to_string());
+        } else if first_half_errors > second_half_errors * 2 && second_half_errors > 0 {
+            trend_parts.push("Error rate is decreasing — the situation may be stabilizing.".to_string());
+        } else if first_half_errors > 0 && second_half_errors > 0 {
+            trend_parts.push("Error rate has been relatively steady throughout the period.".to_string());
+        }
+
+        if !new_sources.is_empty() && !early_sources.is_empty() {
+            trend_parts.push(format!(
+                "Errors have spread to {} after initially appearing in {}, suggesting a cascading impact.",
+                format_sources(&new_sources.iter().map(|s| s.to_string()).collect::<Vec<_>>()),
+                format_sources(&early_sources.iter().map(|s| s.to_string()).collect::<Vec<_>>())
             ));
         }
 
-        if !pattern_parts.is_empty() {
-            paragraphs.push(pattern_parts.join(" "));
+        if !trend_parts.is_empty() {
+            paragraphs.push(trend_parts.join(" "));
         }
     }
 
-    // === Paragraph 4: Source-by-source breakdown (if multiple sources) ===
-    if source_counts.len() > 1 {
-        let mut source_parts: Vec<String> = Vec::new();
-
-        // Sort sources by error count descending
-        let mut source_errors: Vec<(&str, usize, usize)> = source_counts.keys().map(|src| {
-            let errors = entries.iter()
-                .filter(|e| e.source.as_str() == *src && matches!(e.level, LogLevel::Error | LogLevel::Fatal))
-                .count();
-            let total = entries.iter().filter(|e| e.source.as_str() == *src).count();
-            (*src, errors, total)
-        }).collect();
-        source_errors.sort_by(|a, b| b.1.cmp(&a.1));
-
-        for (src, errors, total) in &source_errors {
-            if *errors > 0 {
-                source_parts.push(format!(
-                    "{} had {} errors out of {} total entries.",
-                    src, errors, total
-                ));
-            } else {
-                source_parts.push(format!(
-                    "{} logged {} entries with no errors.",
-                    src, total
-                ));
-            }
-        }
-
-        if !source_parts.is_empty() {
-            paragraphs.push(source_parts.join(" "));
-        }
+    // === Paragraph 4: Warnings (only if noteworthy) ===
+    if warn_count >= 5 && error_count == 0 {
+        // Warnings-only scenario — give them attention
+        let warn_sources: Vec<String> = warn_entries.iter()
+            .map(|e| e.source.clone())
+            .collect::<std::collections::HashSet<_>>()
+            .into_iter().collect();
+        paragraphs.push(format!(
+            "{} warnings detected in {} — while no errors have occurred, the elevated warning level may indicate emerging issues worth monitoring.",
+            warn_count, format_sources(&warn_sources)
+        ));
     }
 
-    // === Paragraph 5: Current state / conclusion ===
-    let last_entry = entries.last().unwrap();
+    // === Paragraph 5: Current state and recommendation ===
     let last_few: Vec<&LogEntry> = entries.iter().rev().take(5).collect();
     let recent_errors = last_few.iter()
         .filter(|e| matches!(e.level, LogLevel::Error | LogLevel::Fatal))
         .count();
 
-    let conclusion = if recent_errors > 0 {
-        format!(
-            "As of {}, errors are still occurring. The most recent entry from {} at {} was: {}",
-            format_clock_time(last_entry.timestamp),
-            last_entry.source,
-            format_clock_time(last_entry.timestamp),
-            last_entry.message
-        )
-    } else if error_count > 0 {
-        format!(
-            "The most recent entry at {} from {} shows normal activity, suggesting the errors may have resolved.",
-            format_clock_time(last_entry.timestamp),
-            last_entry.source
-        )
+    if error_count > 0 {
+        // Find the dominant category for recommendation
+        let dominant_cat = error_entries.iter()
+            .map(|(_, e)| classify_error(&e.message))
+            .fold(HashMap::new(), |mut acc, cat| {
+                *acc.entry(cat).or_insert(0usize) += 1;
+                acc
+            })
+            .into_iter()
+            .max_by_key(|(_, count)| *count)
+            .map(|(cat, _)| cat)
+            .unwrap_or(ErrorCategory::General);
+
+        let status = if recent_errors >= 3 {
+            "Issues are actively occurring and appear ongoing."
+        } else if recent_errors > 0 {
+            "Errors are still appearing in the most recent logs."
+        } else {
+            "The most recent logs show normal activity — the issues may have resolved."
+        };
+
+        // Sort sources by error count for the "most impacted" line
+        let mut sorted_sources: Vec<(&String, &usize)> = source_error_counts.iter().collect();
+        sorted_sources.sort_by(|a, b| b.1.cmp(a.1));
+
+        let impact = if sorted_sources.len() > 1 {
+            let top = sorted_sources[0];
+            format!(" {} is the most impacted service ({} errors).", top.0, top.1)
+        } else {
+            String::new()
+        };
+
+        paragraphs.push(format!(
+            "{}{} Recommended action: {}.",
+            status, impact, dominant_cat.action_hint()
+        ));
     } else {
-        format!(
+        paragraphs.push(format!(
             "As of {}, all services appear to be operating normally.",
-            format_clock_time(last_entry.timestamp)
-        )
-    };
-    paragraphs.push(conclusion);
+            format_clock_time(last_ts)
+        ));
+    }
 
     NarrativeResult {
         text: paragraphs.join("\n\n"),
@@ -294,108 +475,33 @@ pub fn generate_narrative(entries: &[LogEntry], query: Option<&str>) -> Narrativ
     }
 }
 
-// === Helper types and functions ===
+// === Helper functions ===
 
-struct TimeBucket<'a> {
-    start: DateTime<Utc>,
-    entries: Vec<&'a LogEntry>,
-}
-
-/// Group entries into 1-minute time buckets
-fn build_timeline(entries: &[LogEntry]) -> Vec<TimeBucket<'_>> {
-    let mut buckets: Vec<TimeBucket> = Vec::new();
-
-    for entry in entries {
-        let minute_start = entry.timestamp
-            .with_second(0).unwrap()
-            .with_nanosecond(0).unwrap();
-
-        if let Some(last) = buckets.last_mut() {
-            if last.start == minute_start {
-                last.entries.push(entry);
-                continue;
-            }
-        }
-
-        buckets.push(TimeBucket {
-            start: minute_start,
-            entries: vec![entry],
-        });
+fn capitalize(s: &str) -> String {
+    let mut chars = s.chars();
+    match chars.next() {
+        None => String::new(),
+        Some(c) => c.to_uppercase().to_string() + chars.as_str(),
     }
-
-    buckets
 }
 
-/// Format a timestamp as "HH:MM:SS"
+/// Format a timestamp as "HH:MM"
 fn format_clock_time(ts: DateTime<Utc>) -> String {
-    ts.format("%H:%M:%S").to_string()
-}
-
-/// Format a time range as "HH:MM and HH:MM" or "HH:MM:SS and HH:MM:SS"
-fn format_time_range(from: DateTime<Utc>, to: DateTime<Utc>) -> String {
-    format!("{} and {}", from.format("%H:%M:%S"), to.format("%H:%M:%S"))
+    format!("{:02}:{:02}", ts.hour(), ts.minute())
 }
 
 /// Format a list of source names into English
-fn format_sources(sources: &[&str]) -> String {
+fn format_sources<S: AsRef<str>>(sources: &[S]) -> String {
     match sources.len() {
-        0 => "unknown sources".to_string(),
-        1 => sources[0].to_string(),
-        2 => format!("{} and {}", sources[0], sources[1]),
+        0 => "unknown services".to_string(),
+        1 => sources[0].as_ref().to_string(),
+        2 => format!("{} and {}", sources[0].as_ref(), sources[1].as_ref()),
         _ => {
-            let last = sources.last().unwrap();
-            let rest: Vec<&str> = sources[..sources.len() - 1].to_vec();
+            let last = sources.last().unwrap().as_ref();
+            let rest: Vec<&str> = sources[..sources.len() - 1].iter().map(|s| s.as_ref()).collect();
             format!("{}, and {}", rest.join(", "), last)
         }
     }
-}
-
-/// Get unique source names from a list of entries
-fn unique_sources<'a>(entries: &[&'a LogEntry]) -> Vec<&'a str> {
-    let mut seen = Vec::new();
-    for entry in entries {
-        if !seen.contains(&entry.source.as_str()) {
-            seen.push(entry.source.as_str());
-        }
-    }
-    seen
-}
-
-/// Normalize a message for grouping (strip timestamps, numbers, UUIDs)
-fn normalize_message(msg: &str) -> String {
-    // Keep the core message but strip variable parts
-    let msg = msg.trim();
-
-    // If the message is short enough, use it as-is
-    if msg.len() <= 80 {
-        return msg.to_string();
-    }
-
-    // For longer messages, take first 80 chars
-    let truncated = &msg[..msg.char_indices().take(80).last().map(|(i, c)| i + c.len_utf8()).unwrap_or(80)];
-    format!("{}...", truncated)
-}
-
-/// Group entries by normalized message, returning (message, count) pairs
-fn group_by_message(entries: &[&LogEntry]) -> Vec<(String, usize)> {
-    let mut groups: HashMap<String, usize> = HashMap::new();
-    let mut order: Vec<String> = Vec::new();
-
-    for entry in entries {
-        let norm = normalize_message(&entry.message);
-        let count = groups.entry(norm.clone()).or_insert(0);
-        if *count == 0 {
-            order.push(norm);
-        }
-        *count += 1;
-    }
-
-    order.into_iter()
-        .map(|msg| {
-            let count = groups[&msg];
-            (msg, count)
-        })
-        .collect()
 }
 
 #[cfg(test)]
@@ -432,9 +538,9 @@ mod tests {
             make_entry(60, LogLevel::Info, "web-api", "Request processed successfully"),
         ];
         let result = generate_narrative(&entries, None);
-        assert!(result.text.contains("3 log entries"));
         assert!(result.text.contains("web-api"));
-        assert!(result.text.contains("operating normally"));
+        assert!(result.text.contains("no errors"));
+        assert!(result.text.contains("healthy") || result.text.contains("normally"));
     }
 
     #[test]
@@ -447,8 +553,7 @@ mod tests {
             make_entry(120, LogLevel::Info, "web-api", "Connection restored"),
         ];
         let result = generate_narrative(&entries, None);
-        assert!(result.text.contains("errors"));
-        assert!(result.text.contains("Connection refused"));
+        assert!(result.text.contains("connectivity") || result.text.contains("issues"));
         assert!(!result.references.is_empty());
     }
 
@@ -459,15 +564,16 @@ mod tests {
             make_entry(30, LogLevel::Error, "auth-svc", "Connection refused"),
         ];
         let result = generate_narrative(&entries, Some("Connection"));
-        assert!(result.text.contains("matching \"Connection\""));
+        assert!(result.text.contains("\"Connection\""));
     }
 
     #[test]
     fn test_multi_source_narrative() {
         let entries = vec![
-            make_entry(0, LogLevel::Error, "web-api", "Database error"),
+            make_entry(0, LogLevel::Error, "web-api", "Connection refused to database"),
             make_entry(30, LogLevel::Info, "auth-svc", "Request processed"),
-            make_entry(60, LogLevel::Error, "web-api", "Database error"),
+            make_entry(60, LogLevel::Error, "web-api", "Connection refused to database"),
+            make_entry(90, LogLevel::Error, "auth-svc", "Timeout waiting for response"),
         ];
         let result = generate_narrative(&entries, None);
         assert!(result.text.contains("web-api"));
@@ -489,7 +595,28 @@ mod tests {
         ];
         let result = generate_narrative(&entries, None);
         assert!(result.references.len() >= 1);
-        // References should include full message text
-        assert!(result.references.iter().any(|r| r.message.contains("failed") || r.message.contains("timeout")));
+    }
+
+    #[test]
+    fn test_high_level_categories() {
+        let entries = vec![
+            make_entry(0, LogLevel::Error, "api", "Connection refused to 192.168.1.100:5432"),
+            make_entry(30, LogLevel::Error, "api", "Connection refused to 192.168.1.100:5432"),
+            make_entry(60, LogLevel::Error, "auth", "Timeout waiting for response from provider"),
+        ];
+        let result = generate_narrative(&entries, None);
+        // Should describe categories, not raw messages
+        assert!(result.text.contains("onnectivity") || result.text.contains("imeout"));
+        // Should NOT contain raw IP addresses in the narrative
+        assert!(!result.text.contains("192.168.1.100"));
+    }
+
+    #[test]
+    fn test_recommendation_present() {
+        let entries = vec![
+            make_entry(0, LogLevel::Error, "api", "Connection refused to database"),
+        ];
+        let result = generate_narrative(&entries, None);
+        assert!(result.text.contains("Recommended action"));
     }
 }
