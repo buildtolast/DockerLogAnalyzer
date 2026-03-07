@@ -105,6 +105,19 @@ var Logs = (function() {
         suppressedBadge.className = 'suppressed-badge';
         suppressedBadge.textContent = 'suppressed';
         tdMsg.appendChild(suppressedBadge);
+      } else {
+        // Suppress button on non-suppressed entries
+        var suppressBtn = document.createElement('button');
+        suppressBtn.className = 'log-suppress-btn';
+        suppressBtn.textContent = '\u00d7';
+        suppressBtn.title = 'Suppress this pattern';
+        (function(e) {
+          suppressBtn.addEventListener('click', function(ev) {
+            ev.stopPropagation();
+            suppressEntry(e);
+          });
+        })(entry);
+        tdMsg.appendChild(suppressBtn);
       }
       tr.appendChild(tdMsg);
 
@@ -140,6 +153,29 @@ var Logs = (function() {
       countText += ' (' + suppressedCount + ' suppressed)';
     }
     resultCount.textContent = countText;
+  }
+
+  // Suppress a log entry by its message pattern
+  function suppressEntry(entry) {
+    var msg = entry.message || entry.raw_line || '';
+    // Use first 40 chars for matching (same logic as isEntrySuppressed)
+    var patternMsg = msg.split('\n')[0].substring(0, 40);
+    var title = 'Repeated error: ' + patternMsg;
+    var key = 'RE|' + (entry.source || '') + '|' + patternMsg;
+
+    var suppressed = State.state.suppressed.slice();
+    // Check if already suppressed
+    for (var i = 0; i < suppressed.length; i++) {
+      if ((suppressed[i].key && suppressed[i].key === key) || suppressed[i].title === title) return;
+    }
+
+    suppressed.push({
+      title: title,
+      key: key,
+      source: entry.source || '',
+      suppressed_at: new Date().toISOString(),
+    });
+    State.setSuppressed(suppressed);
   }
 
   return {

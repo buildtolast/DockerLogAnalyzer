@@ -160,6 +160,32 @@
   border: 1px solid var(--border-light);
 }
 
+/* Suppress button on log rows */
+.log-suppress-btn {
+  display: none;
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 4px;
+  margin-left: 6px;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  color: var(--text-muted);
+  cursor: pointer;
+  vertical-align: middle;
+  transition: all var(--transition-fast);
+}
+
+#log-table tbody tr:hover .log-suppress-btn {
+  display: inline-block;
+}
+
+.log-suppress-btn:hover {
+  color: var(--level-error);
+  border-color: var(--level-error);
+  background: var(--level-error-bg, rgba(231, 76, 60, 0.1));
+}
+
 /* Suppressed pattern indicators in search results */
 #log-table tbody tr.suppressed-match { opacity: 0.6; }
 
