@@ -4,7 +4,7 @@ use mongodb::bson::{self, doc, Document, Bson};
 use mongodb::Database;
 use mongodb::options::FindOptions;
 use crate::error::DlaError;
-use crate::models::{LogEntry, AnalyticsSnapshot, LogSummary, SearchQuery, SearchResult, SourceInfo, LogLevel, DetectedQuery, QueryAnalytics, OperationCount, CollectionStats, PatternBreakdown, PatternSourceCount, PatternVariation};
+use crate::models::{LogEntry, AnalyticsSnapshot, LogSummary, SearchQuery, SearchResult, SourceInfo, LogLevel, DetectedQuery, QueryAnalytics, OperationCount, CollectionStats, PatternBreakdown, PatternSourceCount, PatternVariation, QueryShapeGroup, QueryShapeAnalytics, ExplainResult};
 
 /// Convert a LogEntry to a BSON Document with proper Date types
 fn log_entry_to_doc(entry: &LogEntry) -> Document {
@@ -373,6 +373,12 @@ fn detected_query_to_doc(q: &DetectedQuery) -> Document {
     if let Some(dur) = q.duration_ms {
         doc.insert("duration_ms", dur);
     }
+    if let Some(ref body) = q.query_body {
+        doc.insert("query_body", body);
+    }
+    if let Some(ref shape) = q.query_shape {
+        doc.insert("query_shape", shape);
+    }
     doc
 }
 
@@ -388,6 +394,8 @@ fn doc_to_detected_query(doc: &Document) -> Option<DetectedQuery> {
         query_text: doc.get_str("query_text").unwrap_or("").to_string(),
         raw_line: doc.get_str("raw_line").unwrap_or("").to_string(),
         ingested_at: doc.get_datetime("ingested_at").ok()?.to_chrono(),
+        query_body: doc.get_str("query_body").ok().map(String::from),
+        query_shape: doc.get_str("query_shape").ok().map(String::from),
     })
 }
 
@@ -556,6 +564,198 @@ pub async fn get_query_analytics(db: &Database, hours: u64) -> Result<QueryAnaly
         operation_breakdown,
         collection_breakdown,
         recent_slow,
+    })
+}
+
+// ─── Query Shape Analytics ───────────────────────────────────
+
+/// Get query analytics grouped by shape
+pub async fn get_query_shape_analytics(
+    db: &Database,
+    hours: u64,
+    collection_filter: Option<&str>,
+    operation_filter: Option<&str>,
+    limit: u64,
+) -> Result<QueryShapeAnalytics, DlaError> {
+    let collection = db.collection::<Document>("detected_queries");
+    let since = Utc::now() - chrono::Duration::hours(hours as i64);
+    let since_bson = bson::DateTime::from_chrono(since);
+
+    let mut match_doc = doc! {
+        "timestamp": { "$gte": &since_bson },
+        "query_shape": { "$exists": true, "$ne": bson::Bson::Null },
+    };
+    if let Some(coll) = collection_filter {
+        if !coll.is_empty() {
+            match_doc.insert("collection_name", coll);
+        }
+    }
+    if let Some(op) = operation_filter {
+        if !op.is_empty() {
+            match_doc.insert("operation", op);
+        }
+    }
+
+    let pipeline = vec![
+        doc! { "$match": match_doc },
+        doc! { "$group": {
+            "_id": {
+                "shape": "$query_shape",
+                "collection": "$collection_name",
+                "operation": "$operation",
+            },
+            "count": { "$sum": 1 },
+            "avg_duration_ms": { "$avg": { "$ifNull": ["$duration_ms", 0.0] } },
+            "max_duration_ms": { "$max": { "$ifNull": ["$duration_ms", 0.0] } },
+            "min_duration_ms": { "$min": { "$ifNull": ["$duration_ms", 0.0] } },
+            "example_query": { "$first": "$query_body" },
+            "example_query_text": { "$first": "$query_text" },
+            "sources": { "$addToSet": "$source" },
+            "first_seen": { "$min": "$timestamp" },
+            "last_seen": { "$max": "$timestamp" },
+        }},
+        doc! { "$sort": { "count": -1 } },
+        doc! { "$limit": limit as i64 },
+    ];
+
+    let mut cursor = collection.aggregate(pipeline).await?;
+    let mut shapes = Vec::new();
+    let mut total_queries: i64 = 0;
+
+    while let Some(d) = cursor.try_next().await? {
+        let id = d.get_document("_id").ok();
+        let count = d.get_i64("count")
+            .unwrap_or(d.get_i32("count").map(|v| v as i64).unwrap_or(0));
+        total_queries += count;
+
+        let sources: Vec<String> = d.get_array("sources")
+            .map(|arr| arr.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+            .unwrap_or_default();
+
+        shapes.push(QueryShapeGroup {
+            query_shape: id.and_then(|id| id.get_str("shape").ok())
+                .unwrap_or("").to_string(),
+            collection_name: id.and_then(|id| id.get_str("collection").ok())
+                .unwrap_or("").to_string(),
+            operation: id.and_then(|id| id.get_str("operation").ok())
+                .unwrap_or("").to_string(),
+            count,
+            avg_duration_ms: d.get_f64("avg_duration_ms").unwrap_or(0.0),
+            max_duration_ms: d.get_f64("max_duration_ms").unwrap_or(0.0),
+            min_duration_ms: d.get_f64("min_duration_ms").unwrap_or(0.0),
+            example_query: d.get_str("example_query").unwrap_or("").to_string(),
+            example_query_text: d.get_str("example_query_text").unwrap_or("").to_string(),
+            sources,
+            first_seen: d.get_datetime("first_seen").ok()
+                .map(|dt| dt.to_chrono()).unwrap_or_else(Utc::now),
+            last_seen: d.get_datetime("last_seen").ok()
+                .map(|dt| dt.to_chrono()).unwrap_or_else(Utc::now),
+        });
+    }
+
+    Ok(QueryShapeAnalytics {
+        total_shapes: shapes.len() as i64,
+        total_queries,
+        shapes,
+    })
+}
+
+/// Run explain plan against the application's MongoDB
+pub async fn run_explain_plan(
+    app_db: &Database,
+    collection_name: &str,
+    query_body_json: &str,
+    operation: &str,
+) -> Result<ExplainResult, DlaError> {
+    // Try to parse the query body as a BSON document
+    // Handle both strict JSON and relaxed MongoDB shell syntax
+    let filter: Document = serde_json::from_str(query_body_json)
+        .or_else(|_| {
+            // Try with single quotes replaced
+            let cleaned = query_body_json.replace('\'', "\"");
+            serde_json::from_str(&cleaned)
+        })
+        .map_err(|e| DlaError::Parse(format!(
+            "Cannot parse query body as JSON: {}. Body: {}", e, query_body_json
+        )))?;
+
+    // Build the explain command
+    let cmd_doc = match operation {
+        "update" | "delete" => {
+            // For update/delete, use the filter as the query
+            doc! {
+                operation: collection_name,
+                "filter": &filter,
+            }
+        }
+        _ => {
+            // Default to find
+            doc! {
+                "find": collection_name,
+                "filter": &filter,
+            }
+        }
+    };
+
+    let explain_cmd = doc! {
+        "explain": cmd_doc,
+        "verbosity": "executionStats",
+    };
+
+    let result = app_db.run_command(explain_cmd).await
+        .map_err(|e| DlaError::Api(format!("Explain failed: {}", e)))?;
+
+    // Parse the explain output — structure varies by MongoDB version
+    let exec_stats = result.get_document("executionStats").ok();
+    let query_planner = result.get_document("queryPlanner").ok();
+
+    // Extract winning plan as a string representation
+    let winning_plan = query_planner
+        .and_then(|qp| qp.get_document("winningPlan").ok())
+        .map(|wp| format!("{}", wp));
+
+    // Extract index name from winning plan (may be nested in inputStage)
+    let index_used = query_planner
+        .and_then(|qp| qp.get_document("winningPlan").ok())
+        .and_then(|wp| {
+            // Try direct indexName first
+            wp.get_str("indexName").ok()
+                .or_else(|| {
+                    // Try inputStage.indexName
+                    wp.get_document("inputStage").ok()
+                        .and_then(|is| is.get_str("indexName").ok())
+                })
+        })
+        .map(String::from);
+
+    let docs_examined = exec_stats.and_then(|es| {
+        es.get_i64("totalDocsExamined").ok()
+            .or_else(|| es.get_i32("totalDocsExamined").ok().map(|v| v as i64))
+    });
+
+    let docs_returned = exec_stats.and_then(|es| {
+        es.get_i64("nReturned").ok()
+            .or_else(|| es.get_i32("nReturned").ok().map(|v| v as i64))
+    });
+
+    let execution_time = exec_stats.and_then(|es| {
+        es.get_i64("executionTimeMillis").ok()
+            .or_else(|| es.get_i32("executionTimeMillis").ok().map(|v| v as i64))
+    }).map(|v| v as f64);
+
+    let is_collection_scan = winning_plan.as_ref()
+        .map(|p| p.contains("COLLSCAN"))
+        .unwrap_or(false);
+
+    Ok(ExplainResult {
+        collection_name: collection_name.to_string(),
+        query_body: query_body_json.to_string(),
+        winning_plan,
+        index_used,
+        docs_examined,
+        docs_returned,
+        execution_time_ms: execution_time,
+        is_collection_scan,
     })
 }
 

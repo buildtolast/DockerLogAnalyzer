@@ -209,6 +209,60 @@ pub async fn get_pattern_breakdown(
     Ok(HttpResponse::Ok().json(breakdown))
 }
 
+/// GET /api/query-shapes — Query shape analytics (grouped by query structure)
+pub async fn get_query_shapes(
+    db: web::Data<mongodb::Database>,
+    query: web::Query<QueryShapeFilter>,
+) -> Result<HttpResponse, DlaError> {
+    let hours = query.hours.unwrap_or(1);
+    let limit = query.limit.unwrap_or(50).min(200);
+    let analytics: crate::models::QueryShapeAnalytics = queries::get_query_shape_analytics(
+        &db,
+        hours,
+        query.collection.as_deref(),
+        query.operation.as_deref(),
+        limit,
+    ).await?;
+    Ok(HttpResponse::Ok().json(analytics))
+}
+
+/// POST /api/query-explain — Run explain plan against application MongoDB
+pub async fn run_explain(
+    config: web::Data<AppConfig>,
+    body: web::Json<ExplainRequest>,
+) -> Result<HttpResponse, DlaError> {
+    let uri = config.app_mongo_uri.as_deref()
+        .ok_or_else(|| DlaError::NotAvailable(
+            "APP_MONGO_URI not configured. Set APP_MONGO_URI and APP_MONGO_DATABASE environment variables to enable explain plans.".into()
+        ))?;
+    let db_name = config.app_mongo_database.as_deref()
+        .ok_or_else(|| DlaError::NotAvailable(
+            "APP_MONGO_DATABASE not configured. Set APP_MONGO_DATABASE to the application's database name.".into()
+        ))?;
+
+    let client = mongodb::Client::with_uri_str(uri).await
+        .map_err(|e| DlaError::Api(format!("Cannot connect to app MongoDB: {}", e)))?;
+    let app_db = client.database(db_name);
+
+    let operation = body.operation.as_deref().unwrap_or("find");
+    let result: crate::models::ExplainResult = queries::run_explain_plan(
+        &app_db,
+        &body.collection_name,
+        &body.query_body,
+        operation,
+    ).await?;
+
+    Ok(HttpResponse::Ok().json(result))
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct QueryShapeFilter {
+    pub hours: Option<u64>,
+    pub collection: Option<String>,
+    pub operation: Option<String>,
+    pub limit: Option<u64>,
+}
+
 #[derive(Debug, serde::Deserialize)]
 pub struct DetectedQueryFilter {
     pub source: Option<String>,

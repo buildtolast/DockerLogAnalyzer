@@ -6,6 +6,7 @@ use regex::Regex;
 use std::sync::LazyLock;
 use tracing::debug;
 
+use crate::analyzer::query_shape::normalize_to_shape;
 use crate::models::DetectedQuery;
 
 /// Extracted query info from a log message
@@ -14,6 +15,66 @@ pub struct QueryInfo {
     pub collection_name: String,
     pub duration_ms: Option<f64>,
     pub query_text: String,
+    pub query_body: Option<String>,
+}
+
+/// Extract balanced brace content `{...}` from text starting at `search_start`.
+/// Handles nested braces correctly.
+fn extract_brace_content(text: &str, search_start: usize) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut brace_start = None;
+    let mut depth: i32 = 0;
+    let mut in_string = false;
+    let mut string_char: u8 = 0;
+
+    let start = search_start.min(text.len());
+    for i in start..bytes.len() {
+        if in_string {
+            if bytes[i] == string_char && (i == 0 || bytes[i - 1] != b'\\') {
+                in_string = false;
+            }
+            continue;
+        }
+        match bytes[i] {
+            b'"' | b'\'' => {
+                in_string = true;
+                string_char = bytes[i];
+            }
+            b'{' => {
+                if brace_start.is_none() {
+                    brace_start = Some(i);
+                }
+                depth += 1;
+            }
+            b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    if let Some(start) = brace_start {
+                        return Some(text[start..=i].to_string());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Extract query body after a keyword like "query:" or "filter:"
+fn extract_after_keyword(text: &str, keyword: &str) -> Option<String> {
+    let lower = text.to_lowercase();
+    if let Some(pos) = lower.find(keyword) {
+        extract_brace_content(text, pos + keyword.len())
+    } else {
+        None
+    }
+}
+
+/// Extract query body from a method call like `.find({...})` or `.insertOne({...})`
+fn extract_method_body(text: &str, caps_end: usize) -> Option<String> {
+    // Look for the opening paren, then extract the first brace block
+    let search = if caps_end > 0 { caps_end.saturating_sub(1) } else { 0 };
+    extract_brace_content(text, search)
 }
 
 // MongoDB shell-style: db.users.find({...})
@@ -94,11 +155,13 @@ pub fn detect_query(message: &str) -> Option<QueryInfo> {
         let collection = caps.get(1)?.as_str().to_string();
         let operation = normalize_operation(caps.get(2)?.as_str());
         let duration = extract_duration(message);
+        let query_body = extract_method_body(message, caps.get(0)?.end());
         return Some(QueryInfo {
             operation,
             collection_name: collection,
             duration_ms: duration,
             query_text: message.to_string(),
+            query_body,
         });
     }
 
@@ -107,24 +170,29 @@ pub fn detect_query(message: &str) -> Option<QueryInfo> {
         let collection = caps.get(1)?.as_str().to_string();
         let operation = normalize_operation(caps.get(2)?.as_str());
         let duration = extract_duration(message);
+        let query_body = extract_method_body(message, caps.get(0)?.end());
         return Some(QueryInfo {
             operation,
             collection_name: collection,
             duration_ms: duration,
             query_text: message.to_string(),
+            query_body,
         });
     }
 
-    // Try driver command: command started { find: "users" ... }
+    // Try driver command: command started { find: "users", filter: {...} }
     if let Some(caps) = DRIVER_CMD_RE.captures(message) {
         let operation = normalize_operation(caps.get(1)?.as_str());
         let collection = caps.get(2)?.as_str().to_string();
         let duration = extract_duration(message);
+        let query_body = extract_after_keyword(message, "filter:")
+            .or_else(|| extract_after_keyword(message, "query:"));
         return Some(QueryInfo {
             operation,
             collection_name: collection,
             duration_ms: duration,
             query_text: message.to_string(),
+            query_body,
         });
     }
 
@@ -133,11 +201,15 @@ pub fn detect_query(message: &str) -> Option<QueryInfo> {
         let operation = normalize_operation(caps.get(1)?.as_str());
         let collection = caps.get(2)?.as_str().to_string();
         let duration = extract_duration(message);
+        // Try to extract filter from profiler JSON command
+        let query_body = extract_after_keyword(message, "\"filter\":")
+            .or_else(|| extract_after_keyword(message, "\"query\":"));
         return Some(QueryInfo {
             operation,
             collection_name: collection,
             duration_ms: duration,
             query_text: message.to_string(),
+            query_body,
         });
     }
 
@@ -146,11 +218,13 @@ pub fn detect_query(message: &str) -> Option<QueryInfo> {
         let operation = normalize_operation(caps.get(1)?.as_str());
         let collection = caps.get(2)?.as_str().to_string();
         let duration = extract_duration(message);
+        let query_body = extract_brace_content(message, caps.get(0)?.end());
         return Some(QueryInfo {
             operation,
             collection_name: collection,
             duration_ms: duration,
             query_text: message.to_string(),
+            query_body,
         });
     }
 
@@ -165,11 +239,14 @@ pub fn detect_query(message: &str) -> Option<QueryInfo> {
         };
         let operation = normalize_operation(op_str);
         let duration = extract_duration(message);
+        let query_body = extract_after_keyword(message, "filter:")
+            .or_else(|| extract_brace_content(message, caps.get(0)?.end()));
         return Some(QueryInfo {
             operation,
             collection_name: coll_str.to_string(),
             duration_ms: duration,
             query_text: message.to_string(),
+            query_body,
         });
     }
 
@@ -185,11 +262,13 @@ pub fn detect_query(message: &str) -> Option<QueryInfo> {
             .unwrap_or("find");
         let operation = normalize_operation(op_str);
         let duration = extract_duration(message);
+        let query_body = extract_after_keyword(message, "query:");
         return Some(QueryInfo {
             operation,
             collection_name: collection,
             duration_ms: duration,
             query_text: message.to_string(),
+            query_body,
         });
     }
 
@@ -204,11 +283,13 @@ pub fn detect_query(message: &str) -> Option<QueryInfo> {
         ) {
             let operation = normalize_operation(caps.get(2)?.as_str());
             let duration = extract_duration(message);
+            let query_body = extract_method_body(message, caps.get(0)?.end());
             return Some(QueryInfo {
                 operation,
                 collection_name: collection,
                 duration_ms: duration,
                 query_text: message.to_string(),
+                query_body,
             });
         }
     }
@@ -221,6 +302,7 @@ pub fn detect_query(message: &str) -> Option<QueryInfo> {
             collection_name: "unknown".to_string(),
             duration_ms: Some(duration),
             query_text: message.to_string(),
+            query_body: None,
         });
     }
 
@@ -286,6 +368,9 @@ pub async fn scan_logs_for_queries(
                 .map(|d| d.to_chrono())
                 .unwrap_or(Utc::now());
 
+            let query_shape = qi.query_body.as_ref()
+                .map(|body| normalize_to_shape(body));
+
             detected.push(DetectedQuery {
                 id: None,
                 timestamp,
@@ -296,6 +381,8 @@ pub async fn scan_logs_for_queries(
                 query_text: qi.query_text,
                 raw_line: if raw_line.is_empty() { message.to_string() } else { raw_line.to_string() },
                 ingested_at,
+                query_body: qi.query_body,
+                query_shape,
             });
         }
     }
@@ -448,6 +535,68 @@ mod tests {
         let q = detect_query(msg).unwrap();
         assert_eq!(q.operation, "aggregate");
         assert_eq!(q.collection_name, "users");
+    }
+
+    // ─── Query body extraction tests ──────────────────────
+
+    #[test]
+    fn test_extract_body_shell() {
+        let msg = "db.users.find({ email: 'test@example.com' })";
+        let q = detect_query(msg).unwrap();
+        assert_eq!(q.query_body.as_deref(), Some("{ email: 'test@example.com' }"));
+    }
+
+    #[test]
+    fn test_extract_body_mongoose() {
+        let msg = "Mongoose: users.find({ active: true }, { projection: {} })";
+        let q = detect_query(msg).unwrap();
+        assert_eq!(q.query_body.as_deref(), Some("{ active: true }"));
+    }
+
+    #[test]
+    fn test_extract_body_driver_filter() {
+        let msg = r#"command started { find: "users", filter: { active: true } } took 45ms"#;
+        let q = detect_query(msg).unwrap();
+        assert_eq!(q.query_body.as_deref(), Some("{ active: true }"));
+    }
+
+    #[test]
+    fn test_extract_body_mongotemplate() {
+        let msg = r#"find using query: { "email" : "test@example.com" } fields: Document{{}} for class: class com.example.User in collection: users"#;
+        let q = detect_query(msg).unwrap();
+        assert_eq!(q.query_body.as_deref(), Some(r#"{ "email" : "test@example.com" }"#));
+    }
+
+    #[test]
+    fn test_extract_body_collection_op() {
+        let msg = r#"users.findOne({ email: "test@example.com" }) took 12ms"#;
+        let q = detect_query(msg).unwrap();
+        assert_eq!(q.query_body.as_deref(), Some(r#"{ email: "test@example.com" }"#));
+    }
+
+    #[test]
+    fn test_extract_body_nested_braces() {
+        let msg = r#"db.orders.find({ status: { $in: ["pending", "active"] }, amount: { $gt: 100 } })"#;
+        let q = detect_query(msg).unwrap();
+        let body = q.query_body.as_deref().unwrap();
+        assert!(body.starts_with('{'));
+        assert!(body.ends_with('}'));
+        assert!(body.contains("$in"));
+        assert!(body.contains("$gt"));
+    }
+
+    #[test]
+    fn test_extract_body_insert() {
+        let msg = "db.orders.insertOne({ item: 'widget', qty: 5 })";
+        let q = detect_query(msg).unwrap();
+        assert_eq!(q.query_body.as_deref(), Some("{ item: 'widget', qty: 5 }"));
+    }
+
+    #[test]
+    fn test_extract_body_slow_query_none() {
+        let msg = "Slow query detected: 2675ms";
+        let q = detect_query(msg).unwrap();
+        assert!(q.query_body.is_none());
     }
 
     #[test]

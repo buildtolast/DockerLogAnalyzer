@@ -5,6 +5,12 @@
   overflow-y: auto;
 }
 
+.section-count {
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
 /* Duration badge */
 .query-duration-badge {
   font-size: var(--font-size-xs);

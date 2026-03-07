@@ -2,6 +2,7 @@ pub mod patterns;
 pub mod anomaly;
 pub mod insights;
 pub mod query_detector;
+pub mod query_shape;
 
 use std::sync::Arc;
 use chrono::Utc;

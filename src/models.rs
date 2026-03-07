@@ -268,6 +268,12 @@ pub struct DetectedQuery {
     pub query_text: String,
     pub raw_line: String,
     pub ingested_at: DateTime<Utc>,
+    /// Extracted query filter/body (e.g., `{ email: "test@example.com" }`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query_body: Option<String>,
+    /// Normalized query shape for grouping (values replaced with `?`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query_shape: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -294,6 +300,54 @@ pub struct CollectionStats {
     pub count: i64,
     pub avg_duration_ms: f64,
     pub slow_count: i64,
+}
+
+// ─── Query Shape Grouping ────────────────────────────────────
+
+/// A grouped query shape with aggregated statistics
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QueryShapeGroup {
+    pub query_shape: String,
+    pub collection_name: String,
+    pub operation: String,
+    pub count: i64,
+    pub avg_duration_ms: f64,
+    pub max_duration_ms: f64,
+    pub min_duration_ms: f64,
+    pub example_query: String,
+    pub example_query_text: String,
+    pub sources: Vec<String>,
+    pub first_seen: DateTime<Utc>,
+    pub last_seen: DateTime<Utc>,
+}
+
+/// Response for the query shapes endpoint
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QueryShapeAnalytics {
+    pub total_shapes: i64,
+    pub total_queries: i64,
+    pub shapes: Vec<QueryShapeGroup>,
+}
+
+/// Request for explain plan
+#[derive(Debug, Clone, Deserialize)]
+pub struct ExplainRequest {
+    pub collection_name: String,
+    pub query_body: String,
+    pub operation: Option<String>,
+}
+
+/// Response for explain plan
+#[derive(Debug, Clone, Serialize)]
+pub struct ExplainResult {
+    pub collection_name: String,
+    pub query_body: String,
+    pub winning_plan: Option<String>,
+    pub index_used: Option<String>,
+    pub docs_examined: Option<i64>,
+    pub docs_returned: Option<i64>,
+    pub execution_time_ms: Option<f64>,
+    pub is_collection_scan: bool,
 }
 
 // ─── Pattern Breakdown ──────────────────────────────────────

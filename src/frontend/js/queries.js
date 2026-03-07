@@ -1,7 +1,15 @@
 // === MongoDB Queries Tab ===
 var Queries = (function() {
 
+  var cachedSlowQueries = [];
+  var cachedShapes = [];
+
   function fetchAndRender() {
+    fetchAnalytics();
+    fetchShapes();
+  }
+
+  function fetchAnalytics() {
     var xhr = new XMLHttpRequest();
     xhr.open('GET', '/api/query-analytics?hours=1', true);
     xhr.onload = function() {
@@ -10,6 +18,20 @@ var Queries = (function() {
           var data = JSON.parse(this.responseText);
           render(data);
         } catch (e) { console.error('Query analytics parse error:', e); }
+      }
+    };
+    xhr.send();
+  }
+
+  function fetchShapes() {
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', '/api/query-shapes?hours=1&limit=50', true);
+    xhr.onload = function() {
+      if (this.status === 200) {
+        try {
+          var data = JSON.parse(this.responseText);
+          renderShapes(data);
+        } catch (e) { console.error('Query shapes parse error:', e); }
       }
     };
     xhr.send();
@@ -59,6 +81,55 @@ var Queries = (function() {
     return 'info';
   }
 
+  // ─── Query Shapes (grouped patterns) ────────────────────────
+
+  function renderShapes(data) {
+    var container = document.getElementById('query-shape-list');
+    var countEl = document.getElementById('query-shape-count');
+    if (!container) return;
+
+    var shapes = data.shapes || [];
+    cachedShapes = shapes;
+
+    if (countEl) {
+      countEl.textContent = shapes.length > 0 ? '(' + data.total_shapes + ' patterns, ' + Utils.formatNumber(data.total_queries) + ' queries)' : '';
+    }
+
+    if (shapes.length === 0) {
+      container.innerHTML = '<p style="color:var(--text-muted);font-size:var(--font-size-sm);">No query patterns detected yet</p>';
+      return;
+    }
+
+    var html = '';
+    for (var i = 0; i < shapes.length; i++) {
+      var s = shapes[i];
+      var avgDur = Math.round(s.avg_duration_ms);
+      var maxDur = Math.round(s.max_duration_ms);
+      var durCls = durationClass(avgDur);
+
+      html += '<div class="pattern-item" onclick="Queries.showShapeDetail(' + i + ')">';
+      html += '<span class="query-operation-badge">' + Utils.escapeHtml(s.operation) + '</span>';
+      html += '<span class="pattern-source" style="color:' + Utils.sourceColor(s.collection_name) + '">' + Utils.escapeHtml(s.collection_name) + '</span>';
+      html += '<span class="pattern-text" style="font-family:var(--font-mono);font-size:var(--font-size-xs);">' + Utils.escapeHtml(truncateQuery(s.query_shape, 100)) + '</span>';
+      html += '<span class="pattern-count" title="Execution count">' + Utils.formatNumber(s.count) + 'x</span>';
+      html += '<span class="query-duration-badge ' + durCls + '" title="Avg duration">' + avgDur + 'ms</span>';
+      if (maxDur > avgDur * 1.5 && maxDur > 50) {
+        html += '<span class="query-duration-badge error" title="Max duration" style="font-size:9px;padding:1px 4px;">max ' + maxDur + 'ms</span>';
+      }
+      html += '</div>';
+    }
+
+    container.innerHTML = html;
+  }
+
+  function showShapeDetail(index) {
+    if (index < 0 || index >= cachedShapes.length) return;
+    var shape = cachedShapes[index];
+    Panel.renderShapeDetail(shape);
+  }
+
+  // ─── Slow Queries ───────────────────────────────────────────
+
   function renderSlowQueries(queries) {
     var container = document.getElementById('slow-query-list');
     if (!container) return;
@@ -90,8 +161,6 @@ var Queries = (function() {
     // Cache for detail view
     cachedSlowQueries = queries;
   }
-
-  var cachedSlowQueries = [];
 
   function showQueryDetail(index) {
     if (index < 0 || index >= cachedSlowQueries.length) return;
@@ -181,5 +250,7 @@ var Queries = (function() {
     fetchAndRender: fetchAndRender,
     render: render,
     showQueryDetail: showQueryDetail,
+    showShapeDetail: showShapeDetail,
+    fetchShapes: fetchShapes,
   };
 })();

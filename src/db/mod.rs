@@ -147,6 +147,20 @@ async fn ensure_indexes(db: &Database) -> Result<(), mongodb::error::Error> {
             .build()
     ).await?;
 
+    // Shape grouping: covers $match on query_shape exists + $group by shape/collection/operation
+    detected_queries.create_index(
+        IndexModel::builder()
+            .keys(doc! { "query_shape": 1, "collection_name": 1, "operation": 1 })
+            .build()
+    ).await?;
+
+    // Time-filtered shape queries: $match timestamp range + query_shape existence
+    detected_queries.create_index(
+        IndexModel::builder()
+            .keys(doc! { "timestamp": -1, "query_shape": 1 })
+            .build()
+    ).await?;
+
     info!("MongoDB indexes ensured");
     Ok(())
 }

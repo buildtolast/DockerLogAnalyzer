@@ -336,6 +336,185 @@ var Panel = (function() {
     content.innerHTML = html;
   }
 
+  // ─── Shape Detail (grouped query pattern) ───────────────────
+
+  function renderShapeDetail(shape) {
+    var panel = document.getElementById('panel');
+    var content = document.getElementById('panel-content');
+    var title = document.getElementById('panel-title');
+
+    if (!shape) {
+      panel.style.display = 'none';
+      return;
+    }
+
+    panel.style.display = 'flex';
+    panel.style.width = State.state.panelWidth + 'px';
+    if (title) title.textContent = 'Query Pattern';
+
+    var avgDur = Math.round(shape.avg_duration_ms);
+    var maxDur = Math.round(shape.max_duration_ms);
+    var minDur = Math.round(shape.min_duration_ms);
+    var durCls = avgDur > 200 ? 'error' : avgDur > 50 ? 'warn' : 'info';
+
+    var html = '';
+
+    // Pattern info
+    html += '<div class="panel-section">';
+    html += '<div class="panel-section-title">Pattern Info</div>';
+    html += '<div class="panel-field"><span class="panel-field-label">Operation</span>';
+    html += '<span class="panel-field-value"><span class="query-operation-badge">' + Utils.escapeHtml(shape.operation) + '</span></span></div>';
+    html += '<div class="panel-field"><span class="panel-field-label">Collection</span>';
+    html += '<span class="panel-field-value" style="color:' + Utils.sourceColor(shape.collection_name) + ';font-weight:600;">' + Utils.escapeHtml(shape.collection_name) + '</span></div>';
+    html += '<div class="panel-field"><span class="panel-field-label">Executions</span>';
+    html += '<span class="panel-field-value" style="font-family:var(--font-mono);font-weight:600;">' + Utils.formatNumber(shape.count) + '</span></div>';
+    html += '<div class="panel-field"><span class="panel-field-label">Avg Duration</span>';
+    html += '<span class="panel-field-value"><span class="query-duration-badge ' + durCls + '">' + avgDur + 'ms</span></span></div>';
+    html += '<div class="panel-field"><span class="panel-field-label">Max Duration</span>';
+    html += '<span class="panel-field-value"><span class="query-duration-badge ' + (maxDur > 200 ? 'error' : maxDur > 50 ? 'warn' : 'info') + '">' + maxDur + 'ms</span></span></div>';
+    html += '<div class="panel-field"><span class="panel-field-label">Min Duration</span>';
+    html += '<span class="panel-field-value"><span class="query-duration-badge info">' + minDur + 'ms</span></span></div>';
+
+    if (shape.sources && shape.sources.length > 0) {
+      html += '<div class="panel-field"><span class="panel-field-label">Sources</span>';
+      html += '<span class="panel-field-value">';
+      for (var i = 0; i < shape.sources.length; i++) {
+        if (i > 0) html += ', ';
+        html += '<span style="color:' + Utils.sourceColor(shape.sources[i]) + '">' + Utils.escapeHtml(shape.sources[i]) + '</span>';
+      }
+      html += '</span></div>';
+    }
+
+    if (shape.first_seen) {
+      html += '<div class="panel-field"><span class="panel-field-label">First Seen</span>';
+      html += '<span class="panel-field-value">' + Utils.escapeHtml(Utils.formatTimestampFull(shape.first_seen)) + '</span></div>';
+    }
+    if (shape.last_seen) {
+      html += '<div class="panel-field"><span class="panel-field-label">Last Seen</span>';
+      html += '<span class="panel-field-value">' + Utils.escapeHtml(Utils.formatTimestampFull(shape.last_seen)) + '</span></div>';
+    }
+    html += '</div>';
+
+    // Normalized shape
+    html += '<div class="panel-section">';
+    html += '<div class="panel-section-title">Query Shape</div>';
+    html += '<div class="panel-message" style="user-select:text;cursor:text;font-family:var(--font-mono);font-size:var(--font-size-xs);">' + Utils.escapeHtml(shape.query_shape || '') + '</div>';
+    html += '</div>';
+
+    // Example query
+    if (shape.example_query) {
+      html += '<div class="panel-section">';
+      html += '<div class="panel-section-title">Example Query</div>';
+      html += '<div class="panel-message" style="user-select:text;cursor:text;font-family:var(--font-mono);font-size:var(--font-size-xs);">' + Utils.escapeHtml(shape.example_query) + '</div>';
+      html += '</div>';
+    }
+
+    // Explain plan section
+    html += '<div class="panel-section">';
+    html += '<div class="panel-section-title">Explain Plan</div>';
+    var escapedCollection = Utils.escapeHtml(shape.collection_name).replace(/'/g, "\\'");
+    var escapedBody = Utils.escapeHtml(shape.example_query || '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+    var escapedOp = Utils.escapeHtml(shape.operation).replace(/'/g, "\\'");
+    html += '<button class="panel-summary-btn" onclick="Panel.requestExplain(\'' + escapedCollection + '\', \'' + escapedBody + '\', \'' + escapedOp + '\')">Run Explain Plan</button>';
+    html += '<div id="panel-explain-result"></div>';
+    html += '</div>';
+
+    content.innerHTML = html;
+  }
+
+  function requestExplain(collection, queryBody, operation) {
+    var resultEl = document.getElementById('panel-explain-result');
+    if (!resultEl) return;
+
+    // Unescape HTML entities back to raw text
+    var rawBody = queryBody.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+
+    resultEl.innerHTML = '<p style="color:var(--text-muted);font-size:var(--font-size-sm);">Running explain plan...</p>';
+
+    var payload = JSON.stringify({
+      collection_name: collection,
+      query_body: rawBody,
+      operation: operation
+    });
+
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/query-explain', true);
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    xhr.onload = function() {
+      if (this.status === 200) {
+        try {
+          var result = JSON.parse(this.responseText);
+          renderExplainResult(resultEl, result);
+        } catch (e) {
+          resultEl.innerHTML = '<p style="color:var(--level-error);font-size:var(--font-size-sm);">Error parsing explain result</p>';
+        }
+      } else {
+        try {
+          var err = JSON.parse(this.responseText);
+          resultEl.innerHTML = '<p style="color:var(--level-warn);font-size:var(--font-size-sm);">' + Utils.escapeHtml(err.error || 'Explain plan failed') + '</p>';
+        } catch (e2) {
+          resultEl.innerHTML = '<p style="color:var(--level-error);font-size:var(--font-size-sm);">Explain request failed (' + this.status + ')</p>';
+        }
+      }
+    };
+    xhr.onerror = function() {
+      resultEl.innerHTML = '<p style="color:var(--level-error);font-size:var(--font-size-sm);">Network error</p>';
+    };
+    xhr.send(payload);
+  }
+
+  function renderExplainResult(container, result) {
+    var html = '<div style="margin-top:8px;">';
+
+    // Scan type badge
+    if (result.is_collection_scan) {
+      html += '<span class="query-duration-badge error" style="font-size:11px;padding:2px 10px;margin-right:6px;">COLLSCAN</span>';
+    } else {
+      html += '<span class="query-duration-badge info" style="font-size:11px;padding:2px 10px;margin-right:6px;">INDEX SCAN</span>';
+    }
+
+    // Index name
+    if (result.index_used) {
+      html += '<span class="query-operation-badge" style="margin-right:6px;">' + Utils.escapeHtml(result.index_used) + '</span>';
+    }
+
+    html += '</div>';
+
+    // Stats
+    html += '<div style="margin-top:8px;">';
+    if (result.docs_examined != null) {
+      html += '<div class="panel-field"><span class="panel-field-label">Docs Examined</span>';
+      html += '<span class="panel-field-value" style="font-family:var(--font-mono);">' + Utils.formatNumber(result.docs_examined) + '</span></div>';
+    }
+    if (result.docs_returned != null) {
+      html += '<div class="panel-field"><span class="panel-field-label">Docs Returned</span>';
+      html += '<span class="panel-field-value" style="font-family:var(--font-mono);">' + Utils.formatNumber(result.docs_returned) + '</span></div>';
+    }
+    if (result.docs_examined != null && result.docs_returned != null && result.docs_returned > 0) {
+      var ratio = (result.docs_examined / result.docs_returned).toFixed(1);
+      var ratioClass = ratio > 10 ? 'error' : ratio > 2 ? 'warn' : 'info';
+      html += '<div class="panel-field"><span class="panel-field-label">Scan Ratio</span>';
+      html += '<span class="panel-field-value"><span class="query-duration-badge ' + ratioClass + '">' + ratio + 'x</span></span></div>';
+    }
+    if (result.execution_time_ms != null) {
+      var execDur = Math.round(result.execution_time_ms);
+      var execCls = execDur > 200 ? 'error' : execDur > 50 ? 'warn' : 'info';
+      html += '<div class="panel-field"><span class="panel-field-label">Execution Time</span>';
+      html += '<span class="panel-field-value"><span class="query-duration-badge ' + execCls + '">' + execDur + 'ms</span></span></div>';
+    }
+
+    // Winning plan
+    if (result.winning_plan) {
+      html += '<div style="margin-top:8px;">';
+      html += '<div class="panel-section-title" style="font-size:var(--font-size-xs);">Winning Plan</div>';
+      html += '<div class="panel-message" style="user-select:text;cursor:text;font-family:var(--font-mono);font-size:var(--font-size-xs);max-height:200px;overflow-y:auto;">' + Utils.escapeHtml(result.winning_plan) + '</div>';
+      html += '</div>';
+    }
+
+    html += '</div>';
+    container.innerHTML = html;
+  }
+
   return {
     render: render,
     close: close,
@@ -344,5 +523,7 @@ var Panel = (function() {
     initResize: initResize,
     renderPattern: renderPattern,
     renderQueryDetail: renderQueryDetail,
+    renderShapeDetail: renderShapeDetail,
+    requestExplain: requestExplain,
   };
 })();

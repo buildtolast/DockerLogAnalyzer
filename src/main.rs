@@ -164,6 +164,8 @@ async fn main() -> std::io::Result<()> {
                     .route("/queries", web::get().to(api::routes::get_queries))
                     .route("/query-analytics", web::get().to(api::routes::get_query_analytics))
                     .route("/patterns/breakdown", web::get().to(api::routes::get_pattern_breakdown))
+                    .route("/query-shapes", web::get().to(api::routes::get_query_shapes))
+                    .route("/query-explain", web::post().to(api::routes::run_explain))
             )
             .route("/ws", web::get().to(api::websocket::ws_handler))
             .default_service(web::get().to(frontend::serve_index))

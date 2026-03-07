@@ -53,6 +53,14 @@ pub struct AppConfig {
     /// Docker daemon URI override (default: auto-detect local socket)
     #[arg(long, env = "DOCKER_HOST")]
     pub docker_host: Option<String>,
+
+    /// Application MongoDB URI (for running explain plans against the app's database)
+    #[arg(long, env = "APP_MONGO_URI")]
+    pub app_mongo_uri: Option<String>,
+
+    /// Application MongoDB database name (for explain plans)
+    #[arg(long, env = "APP_MONGO_DATABASE")]
+    pub app_mongo_database: Option<String>,
 }
 
 impl AppConfig {
@@ -89,6 +97,7 @@ impl AppConfig {
             server_port: self.server_port,
             containers: self.containers.clone(),
             docker_label_filter: self.docker_label_filter.clone(),
+            app_mongo_configured: self.app_mongo_uri.is_some(),
         }
     }
 
@@ -109,4 +118,5 @@ pub struct SafeConfig {
     pub server_port: u16,
     pub containers: Vec<String>,
     pub docker_label_filter: Option<String>,
+    pub app_mongo_configured: bool,
 }
