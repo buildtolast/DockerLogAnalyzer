@@ -236,6 +236,7 @@ var Logs = (function() {
 
   // ─── Inline summary ───────────────────────────────────────
   var summaryRequest = null;
+  var summaryRequestId = 0; // guards against stale XHR handlers
   var lastSummaryKey = '';
 
   // Duration slider: 5 min to 6 hours in discrete steps
@@ -250,24 +251,31 @@ var Logs = (function() {
     return h + 'h ' + m + 'm';
   }
 
+  function invalidateSummary() {
+    lastSummaryKey = '';
+  }
+
   function fetchSummary() {
     var summaryEl = document.getElementById('search-summary');
     if (!summaryEl) return;
 
-    // Build a cache key from current search params + duration + suppression count
+    // Build a cache key from search params + duration + suppression + excluded sources
     var sq = State.state.searchQuery || '';
     var durationMins = DURATION_STEPS[summaryDurationIdx] || 60;
     var suppressed = State.state.suppressed || [];
-    // Include suppression fingerprint so summary re-fetches when patterns change
     var supFingerprint = suppressed.length;
     for (var si = 0; si < suppressed.length; si++) {
       supFingerprint += (suppressed[si].key || '').length;
     }
-    var cacheKey = sq + '|D' + durationMins + '|S' + supFingerprint;
+    // Include excluded sources so cache busts when sources toggle
+    var excludedSources = App.getExcludedSources();
+    var srcKey = excludedSources.length > 0 ? excludedSources.slice().sort().join(',') : '';
+    var cacheKey = sq + '|D' + durationMins + '|S' + supFingerprint + '|X' + srcKey;
     if (cacheKey === lastSummaryKey) return; // already showing this summary
     lastSummaryKey = cacheKey;
 
-    // Abort previous
+    // Abort previous — increment request ID so stale handlers are ignored
+    var myRequestId = ++summaryRequestId;
     if (summaryRequest) { summaryRequest.abort(); summaryRequest = null; }
 
     // Compute time window from slider duration
@@ -291,13 +299,30 @@ var Logs = (function() {
       payload.suppressed_patterns = suppressedPatterns;
     }
 
+    // Send included sources when there are exclusions
+    if (excludedSources.length > 0) {
+      var allSources = State.state.sources || [];
+      var includedSources = [];
+      for (var xi = 0; xi < allSources.length; xi++) {
+        var srcName = typeof allSources[xi] === 'string' ? allSources[xi] : allSources[xi].name;
+        if (excludedSources.indexOf(srcName) < 0) {
+          includedSources.push(srcName);
+        }
+      }
+      if (includedSources.length > 0) {
+        payload.sources = includedSources;
+      }
+    }
+
     summaryEl.style.display = 'flex';
     summaryEl.innerHTML = '<span class="search-summary-loading">Generating summary\u2026</span>';
+    applySummarySeverity();
 
     summaryRequest = new XMLHttpRequest();
     summaryRequest.open('POST', '/api/summarize', true);
     summaryRequest.setRequestHeader('Content-Type', 'application/json');
     summaryRequest.onload = function() {
+      if (myRequestId !== summaryRequestId) return; // stale — ignore
       summaryRequest = null;
       if (this.status === 200) {
         try {
@@ -311,11 +336,18 @@ var Logs = (function() {
       }
     };
     summaryRequest.onerror = function() {
+      if (myRequestId !== summaryRequestId) return; // stale — ignore
       summaryRequest = null;
       summaryEl.style.display = 'none';
     };
     summaryRequest.send(JSON.stringify(payload));
   }
+
+  // React to suppression changes: invalidate cache and update severity immediately
+  State.on('suppressedChanged', function() {
+    lastSummaryKey = '';
+    applySummarySeverity();
+  });
 
   function renderInlineSummary(el, result) {
     var text = result.summary_text || '';
@@ -373,5 +405,6 @@ var Logs = (function() {
     renderTable: renderTable,
     closeSummary: closeSummary,
     setSummaryDuration: setSummaryDuration,
+    invalidateSummary: invalidateSummary,
   };
 })();

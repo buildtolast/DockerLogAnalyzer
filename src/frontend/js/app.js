@@ -256,6 +256,9 @@ var App = (function() {
     renderSourceChips(State.state.sources);
     sendContainerFilter();
 
+    // Invalidate summary cache so it re-fetches with new source set
+    Logs.invalidateSummary();
+
     // Re-execute search/analytics for current view
     if (State.state.currentView === 'search') {
       State.state.searchPage = 1;

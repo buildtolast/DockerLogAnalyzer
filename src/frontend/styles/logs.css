@@ -328,56 +328,48 @@
   font-style: italic;
 }
 
-/* Severity-based summary backgrounds */
+/* Severity-based summary backgrounds — fluorescent tints */
 .search-summary.summary-healthy {
-  background: #0f2d1a;
-  border-left-color: var(--success);
+  background: rgba(0, 255, 65, 0.10);
+  border-left-color: #00ff41;
 }
 .search-summary.summary-healthy .search-summary-label,
 .search-summary.summary-healthy .search-summary-duration {
-  color: var(--success);
+  color: #00ff41;
 }
 .search-summary.summary-healthy .search-summary-slider::-webkit-slider-thumb {
-  background: var(--success);
+  background: #00ff41;
 }
 .search-summary.summary-healthy .search-summary-slider::-moz-range-thumb {
-  background: var(--success);
+  background: #00ff41;
 }
 
 .search-summary.summary-warning {
-  background: var(--level-warn-bg);
-  border-left-color: var(--level-warn);
+  background: rgba(255, 165, 0, 0.12);
+  border-left-color: #ff9500;
 }
 .search-summary.summary-warning .search-summary-label,
 .search-summary.summary-warning .search-summary-duration {
-  color: var(--level-warn);
+  color: #ffaa00;
 }
 .search-summary.summary-warning .search-summary-slider::-webkit-slider-thumb {
-  background: var(--level-warn);
+  background: #ff9500;
 }
 .search-summary.summary-warning .search-summary-slider::-moz-range-thumb {
-  background: var(--level-warn);
+  background: #ff9500;
 }
 
 .search-summary.summary-error {
-  background: var(--level-error-bg);
-  border-left-color: var(--level-error);
+  background: rgba(255, 50, 50, 0.12);
+  border-left-color: #ff3232;
 }
 .search-summary.summary-error .search-summary-label,
 .search-summary.summary-error .search-summary-duration {
-  color: var(--level-error);
+  color: #ff4444;
 }
 .search-summary.summary-error .search-summary-slider::-webkit-slider-thumb {
-  background: var(--level-error);
+  background: #ff3232;
 }
 .search-summary.summary-error .search-summary-slider::-moz-range-thumb {
-  background: var(--level-error);
-}
-
-/* Theme-specific healthy green backgrounds */
-[data-theme="vs-dark"] .search-summary.summary-healthy {
-  background: #1e2d1e;
-}
-[data-theme="high-contrast"] .search-summary.summary-healthy {
-  background: #002200;
+  background: #ff3232;
 }
