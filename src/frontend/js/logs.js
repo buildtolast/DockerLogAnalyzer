@@ -44,11 +44,15 @@ var Logs = (function() {
     var frag = document.createDocumentFragment();
     var hiddenCount = 0;
 
+    var bypass = State.state.bypassSuppression;
+
     for (var i = 0; i < results.entries.length; i++) {
       var entry = results.entries[i];
+      var suppressed = isEntrySuppressed(entry);
 
-      // Skip suppressed entries entirely
-      if (isEntrySuppressed(entry)) {
+      // In normal mode, skip suppressed entries entirely
+      // In bypass mode (navigating from summary), show them with a badge
+      if (suppressed && !bypass) {
         hiddenCount++;
         continue;
       }
@@ -57,6 +61,10 @@ var Logs = (function() {
       var lc = Utils.levelClass(entry.level);
       tr.className = 'level-' + lc;
       tr.setAttribute('data-idx', i);
+
+      if (suppressed) {
+        tr.classList.add('suppressed-match');
+      }
 
       if (State.state.selectedLog && State.state.selectedLog._id === entry._id) {
         tr.classList.add('selected');
@@ -88,6 +96,12 @@ var Logs = (function() {
       var tdMsg = document.createElement('td');
       tdMsg.className = 'col-message';
       tdMsg.textContent = Utils.truncate(entry.message || entry.raw_line || '', 200);
+      if (suppressed) {
+        var suppressedBadge = document.createElement('span');
+        suppressedBadge.className = 'suppressed-badge';
+        suppressedBadge.textContent = 'suppressed';
+        tdMsg.appendChild(suppressedBadge);
+      }
       tr.appendChild(tdMsg);
 
       // Click handler
