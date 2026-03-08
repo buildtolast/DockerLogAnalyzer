@@ -140,29 +140,52 @@ var Insights = (function() {
       html += '</div>';
     }
 
-    // Suppressed patterns management section
+    // Suppressed patterns management section (grouped)
     if (totalSuppressed > 0) {
+      var groups = groupSuppressed(suppressed);
+
       html += '<div class="suppressed-section">';
       html += '<button class="suppressed-toggle" onclick="Insights.toggleSuppressedList()">';
       html += '<span class="suppressed-toggle-icon' + (suppressedExpanded ? ' expanded' : '') + '">&#9656;</span>';
-      html += 'Suppressed (' + totalSuppressed + ')';
+      html += 'Suppressed (' + groups.length + (groups.length !== totalSuppressed ? ' groups, ' + totalSuppressed + ' rules' : '') + ')';
       html += '</button>';
 
       if (suppressedExpanded) {
         html += '<div class="suppressed-list">';
-        for (var k = 0; k < suppressed.length; k++) {
-          var sup = suppressed[k];
-          var timeStr = '';
-          if (sup.suppressed_at) {
-            var dt = new Date(sup.suppressed_at);
-            timeStr = dt.toLocaleDateString() + ' ' + dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-          }
+        for (var k = 0; k < groups.length; k++) {
+          var grp = groups[k];
+          html += '<div class="suppressed-group">';
           html += '<div class="suppressed-item">';
-          html += '<span class="suppressed-item-title" title="' + Utils.escapeHtml(sup.title) + '">' + Utils.escapeHtml(sup.title) + '</span>';
-          if (timeStr) {
-            html += '<span class="suppressed-item-time">' + timeStr + '</span>';
+
+          // Type icon
+          var typeIcon = grp.type === 'pattern' ? '&#xd7;' : grp.type === 'error' ? '&#9888;' : grp.type === 'warning' ? '&#9888;' : '&#8226;';
+          var typeClass = grp.type === 'error' ? ' sup-type-error' : grp.type === 'warning' ? ' sup-type-warning' : '';
+          html += '<span class="suppressed-type-icon' + typeClass + '">' + typeIcon + '</span>';
+
+          // Title
+          html += '<span class="suppressed-item-title" title="' + Utils.escapeHtml(grp.displayTitle) + '">' + Utils.escapeHtml(grp.displayTitle) + '</span>';
+
+          // Source badges (if multiple sources)
+          if (grp.sources.length > 0) {
+            for (var si = 0; si < grp.sources.length; si++) {
+              html += '<span class="suppressed-source-badge" style="color:' + Utils.sourceColor(grp.sources[si]) + ';border-color:' + Utils.sourceColor(grp.sources[si]) + '">' + Utils.escapeHtml(grp.sources[si]) + '</span>';
+            }
           }
-          html += '<button class="suppressed-restore-btn" onclick="Insights.unsuppress(' + k + ')">Restore</button>';
+
+          // Count badge if group has multiple entries
+          if (grp.items.length > 1) {
+            html += '<span class="suppressed-count-badge">&times;' + grp.items.length + '</span>';
+          }
+
+          // Timestamp (most recent)
+          if (grp.latestAt) {
+            var dt = new Date(grp.latestAt);
+            html += '<span class="suppressed-item-time">' + dt.toLocaleDateString() + ' ' + dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '</span>';
+          }
+
+          // Restore button — restores all items in the group
+          html += '<button class="suppressed-restore-btn" onclick="Insights.unsuppressGroup(' + k + ')">Restore</button>';
+          html += '</div>';
           html += '</div>';
         }
         html += '</div>';
@@ -236,6 +259,81 @@ var Insights = (function() {
     }
   }
 
+  // ─── Smart grouping for suppressed list ─────────────────
+  var cachedGroups = []; // for unsuppressGroup access
+
+  function groupSuppressed(suppressed) {
+    var groups = [];
+    var groupMap = {}; // groupKey → index in groups[]
+
+    for (var i = 0; i < suppressed.length; i++) {
+      var sup = suppressed[i];
+      var gk = suppressedGroupKey(sup);
+
+      if (groupMap.hasOwnProperty(gk)) {
+        var grp = groups[groupMap[gk]];
+        grp.items.push(i);
+        if (sup.source && grp.sources.indexOf(sup.source) < 0) {
+          grp.sources.push(sup.source);
+        }
+        // Track most recent
+        if (sup.suppressed_at && sup.suppressed_at > grp.latestAt) {
+          grp.latestAt = sup.suppressed_at;
+        }
+      } else {
+        var type = 'other';
+        var key = sup.key || '';
+        if (key.indexOf('PAT|') === 0 || sup.pattern) type = 'pattern';
+        else if (key.indexOf('RE|') === 0 || (sup.title && sup.title.indexOf('Repeated error: ') === 0)) type = 'error';
+        else if (key.indexOf('WC|') === 0 || (sup.title && sup.title.indexOf('Warning cluster: ') === 0)) type = 'warning';
+        else if (sup.title && (sup.title.indexOf('High error rate') === 0 || sup.title.indexOf('Anomaly detected') === 0)) type = 'source';
+
+        groupMap[gk] = groups.length;
+        groups.push({
+          groupKey: gk,
+          displayTitle: suppressedDisplayTitle(sup),
+          type: type,
+          items: [i], // indices into suppressed[]
+          sources: sup.source ? [sup.source] : [],
+          latestAt: sup.suppressed_at || '',
+        });
+      }
+    }
+
+    cachedGroups = groups;
+    return groups;
+  }
+
+  // Extract a grouping key — same pattern across different sources → same key
+  function suppressedGroupKey(sup) {
+    // PAT| entries: group by the normalized .pattern field
+    if (sup.pattern) {
+      return 'P:' + sup.pattern;
+    }
+    var key = sup.key || '';
+    // RE| entries: group by the pattern text portion (strip source)
+    if (key.indexOf('RE|') === 0) {
+      var parts = key.split('|');
+      return 'RE:' + (parts.length >= 3 ? parts.slice(2).join('|') : key);
+    }
+    // WC| entries: group by the pattern text portion (strip source)
+    if (key.indexOf('WC|') === 0) {
+      var parts2 = key.split('|');
+      return 'WC:' + (parts2.length >= 3 ? parts2.slice(2).join('|') : key);
+    }
+    // Everything else: group by title
+    return 'T:' + (sup.title || '');
+  }
+
+  // Clean display title — strip prefixes like "Pattern: ", "Repeated error: "
+  function suppressedDisplayTitle(sup) {
+    var title = sup.title || '';
+    if (title.indexOf('Pattern: ') === 0) return title.substring(9);
+    if (title.indexOf('Repeated error: ') === 0) return title.substring(16);
+    if (title.indexOf('Warning cluster: ') === 0) return title.substring(17);
+    return title;
+  }
+
   // Unsuppress by index in the suppressed list
   function unsuppress(index) {
     var suppressed = State.state.suppressed.slice();
@@ -244,6 +342,21 @@ var Insights = (function() {
     suppressed.splice(index, 1);
     State.setSuppressed(suppressed);
     // render() will be called via the suppressedChanged event
+  }
+
+  // Unsuppress an entire group (remove all items in the group)
+  function unsuppressGroup(groupIndex) {
+    if (groupIndex < 0 || groupIndex >= cachedGroups.length) return;
+    var grp = cachedGroups[groupIndex];
+    var suppressed = State.state.suppressed.slice();
+
+    // Remove indices in reverse order to preserve earlier indices
+    var indices = grp.items.slice().sort(function(a, b) { return b - a; });
+    for (var i = 0; i < indices.length; i++) {
+      suppressed.splice(indices[i], 1);
+    }
+
+    State.setSuppressed(suppressed);
   }
 
   function toggleSuppressedList() {
@@ -436,6 +549,7 @@ var Insights = (function() {
     suppressInsight: suppressInsight,
     suppressByTitle: suppressByTitle,
     unsuppress: unsuppress,
+    unsuppressGroup: unsuppressGroup,
     toggleSuppressedList: toggleSuppressedList,
     showSummaryOverlay: showSummaryOverlay,
     clearExplore: clearExplore,
