@@ -8,7 +8,7 @@ A comprehensive catalog of Docker Log Analyzer capabilities.
 - **Directory watching**: Continuously monitors `LOG_DIR` for log files (`.log`, `.txt`, `.json`, `.out`)
 - **Tail-follow**: Tracks per-file read positions; only processes new content on each poll cycle
 - **Log rotation handling**: Detects file truncation (rotation) and resets read position to 0
-- **Source naming**: Filename without extension becomes the source name (e.g., `web-api.log` → `web-api`)
+- **Source naming**: Filename without extension becomes the source name (e.g., `web-api.log` -> `web-api`)
 - **Container filter**: Optional whitelist filters which sources are collected
 
 ### Docker Container Collection
@@ -19,24 +19,26 @@ A comprehensive catalog of Docker Log Analyzer capabilities.
 - **Label filtering**: Optional `DOCKER_LABEL_FILTER` restricts collection to containers with a specific label
 - **Custom Docker host**: `DOCKER_HOST` env var for OrbStack, Rancher Desktop, or remote Docker daemons
 - **Batched ingestion**: 50-entry or 500ms flush, whichever comes first, to prevent MongoDB overload
+- **Container health**: Restart count, uptime, and status monitoring via `/api/container-health`
 
 ### Multi-Format Log Parser
 - **JSON logs**: `{"timestamp":"...","level":"INFO","message":"..."}` — supports `timestamp`/`time`/`ts`/`@timestamp` and `message`/`msg`/`log`/`text` field variants
 - **ISO timestamp format**: `2024-01-15T14:30:00Z INFO Server started`
 - **Bracketed levels**: `[ERROR] Connection refused`
-- **Plain text inference**: Level inferred from keywords (`error`, `exception`, `failed` → ERROR; `warn` → WARN)
+- **Plain text inference**: Level inferred from keywords (`error`, `exception`, `failed` -> ERROR; `warn` -> WARN)
 - **Timestamp parsing**: RFC 3339, ISO 8601 with/without timezone, space-separated date/time
 
 ## Dashboard Views
 
 ### Search View
 - **Full-text search**: MongoDB text index powered search across log messages
-- **Filter by level**: ERROR, WARN, INFO, DEBUG, TRACE dropdown
+- **Filter by level**: ERROR, WARN, INFO, DEBUG, TRACE toggle buttons
 - **Filter by source**: Dynamic dropdown populated from discovered sources
 - **Time range filter**: Last 1h, 6h, 24h, 7d, 30d, or all time
 - **Pagination**: Configurable page size (default 50, max 200), prev/next navigation
 - **Log detail panel**: Click any row to see full details in a resizable side panel
 - **Filter chips**: Active filters displayed as removable chips
+- **Inline summaries**: Narrative summaries with adjustable duration slider (5min to 6hr)
 
 ### Stream View
 - **Real-time feed**: Live log entries as they arrive via WebSocket
@@ -50,6 +52,23 @@ A comprehensive catalog of Docker Log Analyzer capabilities.
 - **Error rate**: Errors per second for each source
 - **Top error patterns**: Most frequently recurring error messages with occurrence counts
 - **Per-source breakdown**: Detailed metrics table for each discovered source
+- **Log volume chart**: Configurable time range (1h/6h/24h/7d) with per-source breakdown
+- **Anomaly flags**: Sources with unusual error activity highlighted
+
+### Queries View
+- **MongoDB query detection**: Automatic detection of MongoDB queries from log lines
+- **Query shape grouping**: Normalized query shapes for aggregation
+- **Per-collection breakdown**: Operation type distribution per collection
+- **Slow query identification**: Highlights queries exceeding performance thresholds
+- **Explain plan execution**: Run explain plans against application databases
+- **Filters**: Collection, operation type, and time range filtering
+
+### Observability View
+- **Backend metrics**: Collector cycle time, MongoDB insert latency, API response time, WebSocket broadcast time
+- **Frontend metrics**: XHR timing, render performance
+- **API latency chart**: Time series visualization of API response times
+- **AI API usage**: Model, request count, token counts (input/output/total), estimated cost
+- **API call history**: Last 20 calls with timestamps, model, and token counts
 
 ## Proactive Insights
 
@@ -58,13 +77,13 @@ The Insights Bar surfaces actionable findings without any user input:
 ### Insight Types
 | Type | Trigger | Severity |
 |------|---------|----------|
-| Anomaly detected | Error rate > avg + 2×stddev (24h baseline) | Critical |
+| Anomaly detected | Error rate > avg + 2*stddev (24h baseline) | Critical |
 | High error rate | Error percentage > 20% of total | Critical |
 | Elevated errors | Error percentage > 5% of total | Warning |
-| Repeated errors | Same error pattern ≥ 10 times | Warning/Critical |
-| Warning cluster | Same warning pattern ≥ 20 times | Info |
+| Repeated errors | Same error pattern >= 10 times | Warning/Critical |
+| Warning cluster | Same warning pattern >= 20 times | Info |
 | Warn-heavy source | > 50 warnings with < 5 errors | Info |
-| Cross-service errors | ≥ 2 sources with > 5 errors simultaneously | Critical |
+| Cross-service errors | >= 2 sources with > 5 errors simultaneously | Critical |
 | All healthy | No issues detected across all sources | Info |
 
 ### Insight Actions
@@ -74,12 +93,15 @@ The Insights Bar surfaces actionable findings without any user input:
 ### Behavior
 - Fetches on initial load (3s delay) and on every analytics update
 - Periodic refresh every 60 seconds
-- Sorted by severity (critical → warning → info)
+- Sorted by severity (critical -> warning -> info)
 - Limited to top 8 insights
+- Suppressible with grouped source badges; restorable individually
 
-## Narrative Summaries
+## AI Features
 
-### Rule-Based Generator (Default)
+### Narrative Summaries
+
+#### Rule-Based Generator (Default)
 Works without any API key. Produces multi-paragraph English prose:
 
 1. **Overview paragraph**: Time range, entry count, sources, level breakdown
@@ -88,30 +110,60 @@ Works without any API key. Produces multi-paragraph English prose:
 4. **Source-by-source breakdown**: Per-source error vs total counts (when multiple sources)
 5. **Conclusion**: Current state assessment — errors still occurring, resolved, or all clear
 
-### Claude AI Enhancement (Optional)
-When `ANTHROPIC_API_KEY` is set, summaries use the Claude API for richer, more contextual analysis. The prompt instructs Claude to write in a post-incident-report style with cause-and-effect reasoning.
+#### Claude AI Enhancement (Optional)
+When an API key is available (via environment or runtime input), summaries use the Claude API for richer, more contextual analysis. The prompt instructs Claude to write in a post-incident-report style with cause-and-effect reasoning.
 
-### Navigable References
+#### Navigable References
 Summaries include `LogReference` entries — clickable links in the frontend that navigate to a 2-minute search window around the referenced log event:
 - Switches to Search view
-- Sets time range to ±1 minute around the event timestamp
+- Sets time range to +/-1 minute around the event timestamp
 - Filters to the specific source
+
+### AI Settings Modal
+Click the lock icon in the topbar to access AI settings:
+
+- **Enable/Disable AI**: Toggle AI-powered summaries on or off
+- **API Key Management**: Provide your own Anthropic API key at runtime (stored in-memory only, never written to disk). Falls back to env var key when cleared
+- **Key Status Indicator**: Shows whether the key is from environment (green dot), user-provided (blue dot), or missing (grey dot)
+- **Model Selection**: Choose between Haiku 4.5, Sonnet 4, Sonnet 4.5, and Opus 4 with per-MTok pricing displayed
+
+### Smart Cost Optimization
+Enabled by default. Automatically selects the cheapest adequate model based on log complexity:
+
+| Complexity | Criteria | Model | Cost Saving |
+|-----------|----------|-------|-------------|
+| Simple | < 30 entries, < 3 errors, 1 source, no stack traces | Haiku 4.5 | ~3x cheaper |
+| Medium | < 100 entries, < 10 errors, no stack traces | Sonnet 4 | Baseline |
+| Complex | Everything else | User's selected model | Full price |
+
+Can be disabled in the AI Settings modal to always use the selected model.
+
+### Summary Caching
+Client-side caching of generated summaries. When suppressed patterns are only added (more suppression), cached summaries are reused instead of making a new API call. Only when patterns are un-suppressed (needing more data) does it fetch fresh from the API.
+
+### Persistent Usage Tracking
+API usage is tracked persistently in `~/.claude/api_usage.json`:
+- Shared across all applications using the same home directory
+- Survives server restarts
+- Tracks total requests, input/output tokens, estimated cost
+- Stores history of last 500 API calls
+- Displayed in the topbar badge and Observability tab
 
 ## Analytics Engine
 
 ### Pattern Normalization
 Error messages are normalized for grouping:
-- UUIDs → `<UUID>`
-- IP addresses (with optional port) → `<IP>`
-- Hex values → `<HEX>`
-- Large numbers (3+ digits) → `<N>`
+- UUIDs -> `<UUID>`
+- IP addresses (with optional port) -> `<IP>`
+- Hex values -> `<HEX>`
+- Large numbers (3+ digits) -> `<N>`
 
 This means `Connection refused to 192.168.1.100:5432` and `Connection refused to 10.0.0.5:5432` group together under `Connection refused to <IP>`.
 
 ### Anomaly Detection
 Statistical anomaly detection comparing current error rate to 24-hour historical baseline:
-- Requires ≥ 6 historical data points
-- Threshold: `max(avg + 2×stddev, avg × 2)`
+- Requires >= 6 historical data points
+- Threshold: `max(avg + 2*stddev, avg * 2)`
 - Minimum error rate threshold: 0.01/s (ignores noise)
 
 ### Background Computation
@@ -124,7 +176,7 @@ Statistical anomaly detection comparing current error rate to 24-hour historical
 ### WebSocket Protocol
 - Single endpoint: `/ws`
 - Messages are tagged JSON with a `type` field
-- Server pushes: `new_logs`, `analytics_update`, `source_discovered`, `connected`
+- Server pushes: `new_logs`, `analytics_update`, `source_discovered`, `connected`, `metrics_update`
 - Auto-reconnection in the frontend with exponential backoff
 - Dead connections cleaned up automatically on broadcast
 
@@ -153,29 +205,46 @@ Statistical anomaly detection comparing current error rate to 24-hour historical
 | `/api/logs` | GET | Search logs with filters and pagination |
 | `/api/sources` | GET | List discovered sources with counts |
 | `/api/analytics` | GET | Latest analytics snapshots (one per source) |
-| `/api/analytics/history` | GET | Analytics time series for sparklines |
+| `/api/analytics/history` | GET | Analytics time series for charts |
 | `/api/summarize` | POST | Generate narrative summary for a time window |
 | `/api/insights` | GET | Proactive analysis suggestions |
-| `/api/health` | GET | Health check (status, uptime, MongoDB) |
+| `/api/health` | GET | Health check (status, version, uptime, MongoDB) |
 | `/api/config` | GET | Safe configuration (no secrets) |
 | `/api/containers` | GET | Current container filter |
 | `/api/containers` | POST | Update container filter at runtime |
-| `/ws` | WebSocket | Real-time log stream + analytics updates |
+| `/api/container-health` | GET | Container health (restart count, uptime, status) |
+| `/api/queries` | GET | Detected MongoDB queries with filters |
+| `/api/query-analytics` | GET | Aggregated query statistics |
+| `/api/query-shapes` | GET | Query shape analytics (grouped by structure) |
+| `/api/query-explain` | POST | Run explain plan against application database |
+| `/api/patterns/breakdown` | GET | Pattern sub-grouping breakdown |
+| `/api/perf` | GET | Performance metrics snapshot |
+| `/api/ai-usage` | GET | AI API usage metrics (persistent) |
+| `/api/ai-model` | POST | Change active Claude model |
+| `/api/ai-key` | POST | Set/clear runtime API key |
+| `/api/ai-toggle` | POST | Enable/disable AI or smart mode |
+| `/ws` | WebSocket | Real-time log stream + analytics + metrics updates |
 
 ## Frontend
 
 ### Single-File Deployment
-- 10 CSS modules + 11 JS modules + 3 HTML shell files assembled by `build.rs` at compile time
+- 12 CSS modules + 13 JS modules + 3 HTML shell files assembled by `build.rs` at compile time
 - Embedded in the binary via `include_str!` — no static file serving needed
 - Served from memory on any path not matching `/api/*` or `/ws`
 
-### Dark Theme
-- CSS custom properties for consistent theming
-- Dark background with high-contrast text
-- Color-coded log levels and severity badges
+### Themes
+Three built-in themes, cycled via the sun icon in the topbar:
+- **GitHub Dark** (default)
+- **VS Dark**
+- **High Contrast**
+
+Theme preference is persisted in localStorage.
 
 ### Vanilla JavaScript
 - No frameworks, no build tools, no npm
 - Module pattern (IIFE) for encapsulation
 - Event pub/sub system via `State.on()` / `State.emit()`
 - XHR for API calls, native WebSocket for real-time updates
+
+### Configurable Title
+Set `APP_TITLE` environment variable to customize the application title displayed in the header. Fetched via `/api/config` on initialization.

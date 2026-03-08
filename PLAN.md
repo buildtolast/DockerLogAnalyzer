@@ -13,7 +13,6 @@
 - [x] Dark-themed single-page dashboard (Search, Stream, Analytics views)
 - [x] CLI + env var configuration via clap
 - [x] Error handling with HTTP status code mapping
-- [x] 26 unit tests
 
 ### Phase 1.1 — Docker Container Auto-Detection
 - [x] bollard crate integration for Docker API access
@@ -28,11 +27,11 @@
 ### Phase 1.2 — Analytics & Anomaly Detection
 - [x] Background analytics worker (configurable interval)
 - [x] Per-source level counts and rates
-- [x] Error pattern normalization (UUIDs, IPs, hex, numbers → placeholders)
+- [x] Error pattern normalization (UUIDs, IPs, hex, numbers -> placeholders)
 - [x] Pattern grouping with occurrence counts
 - [x] Statistical anomaly detection (vs 24h baseline)
 - [x] Analytics broadcast via WebSocket
-- [x] Analytics view in dashboard
+- [x] Analytics view in dashboard with log volume chart
 
 ### Phase 1.3 — Narrative Summaries
 - [x] Rule-based narrative generator (works without API key)
@@ -49,6 +48,8 @@
 - [x] Summarize action (generates narrative, displays in overlay modal)
 - [x] Severity-based sorting and color coding
 - [x] Periodic refresh (60s) and event-driven updates
+- [x] Insight suppression and restoration with grouped source badges
+- [x] Duration slider (5min to 6hr) for summary time window
 
 ### Phase 1.5 — Data Management
 - [x] Configurable log retention (`LOG_RETENTION_DAYS`)
@@ -57,11 +58,42 @@
 - [x] BSON date handling bug fixes (proper DateTime conversions)
 - [x] i32/i64 type mismatch fixes in analytics aggregation
 
+### Phase 2.0 — MongoDB Query Analysis
+- [x] MongoDB query detection from log lines (MongoTemplate patterns)
+- [x] Query shape normalization for grouping similar queries
+- [x] Per-collection breakdown with operation type distribution
+- [x] Slow query identification
+- [x] Explain plan execution against application databases (`APP_MONGO_URI`, `APP_MONGO_DATABASE`)
+- [x] Queries tab with filters and interactive results
+- [x] Pattern breakdown endpoint for sub-grouping analysis
+
+### Phase 2.1 — Observability & Performance
+- [x] Backend performance metrics (collector cycle, MongoDB insert, API latency, WebSocket broadcast)
+- [x] Frontend client-side metrics (XHR timing, render performance)
+- [x] API latency chart with time series visualization
+- [x] Performance metrics broadcast via WebSocket (10s interval)
+- [x] Observability tab in dashboard
+- [x] Container health monitoring (restart count, uptime, status)
+- [x] Configurable app title (`APP_TITLE` env var)
+
+### Phase 2.2 — AI Features & Cost Optimization
+- [x] Anthropic API usage tracking with persistent storage (`~/.claude/api_usage.json`)
+- [x] Runtime model selection (Haiku 4.5, Sonnet 4, Sonnet 4.5, Opus 4) with per-MTok pricing
+- [x] AI usage display in topbar badge and Observability tab
+- [x] API call history (last 500 calls with timestamps, model, token counts)
+- [x] AI Settings modal (lock icon in topbar)
+- [x] Enable/disable AI toggle
+- [x] Runtime API key management (in-memory only, never persisted)
+- [x] Key status indicator (environment, user-provided, or missing)
+- [x] Smart cost optimization — auto-select cheapest model based on log complexity
+- [x] Client-side summary caching with suppression-aware invalidation
+- [x] Three built-in themes (GitHub Dark, VS Dark, High Contrast) with localStorage persistence
+
 ---
 
 ## Planned Work
 
-### Phase 2.0 — Dashboard Enhancements
+### Phase 3.0 — Dashboard Enhancements
 - [ ] **Sparkline charts**: Inline error rate trends on analytics cards using analytics history data
 - [ ] **Timeline visualization**: Horizontal timeline showing error density across the time window
 - [ ] **Source health grid**: Status-light grid showing all sources with green/yellow/red indicators
@@ -69,43 +101,43 @@
 - [ ] **Search history**: Recent searches stored in localStorage with quick-access dropdown
 - [ ] **Export**: Download search results as CSV or JSON
 
-### Phase 2.1 — Advanced Filtering
+### Phase 3.1 — Advanced Filtering
 - [ ] **Regex search**: Allow `regex:pattern` syntax for power users
 - [ ] **Multi-level filter**: Select multiple levels simultaneously (checkboxes instead of dropdown)
 - [ ] **Multi-source filter**: Select multiple sources simultaneously
 - [ ] **Saved filters**: Save and recall named filter combinations
 - [ ] **Negative filters**: Exclude specific patterns (e.g., `-source:healthcheck`)
 
-### Phase 2.2 — Alerting & Notifications
+### Phase 3.2 — Alerting & Notifications
 - [ ] **Alert rules**: Define threshold-based alert conditions (e.g., "error rate > 5/s for source X")
 - [ ] **Webhook notifications**: POST to external URL when alerts trigger
 - [ ] **In-app notifications**: Toast notifications for critical insights
 - [ ] **Alert history**: Log of past alerts with timestamps and resolution status
 - [ ] **Mute/snooze**: Temporarily silence alerts for specific sources
 
-### Phase 2.3 — Correlation & Context
+### Phase 3.3 — Correlation & Context
 - [ ] **Log correlation**: Group related logs across services by shared request IDs or trace IDs
 - [ ] **Context window**: Show N lines before/after a selected log entry from the same source
 - [ ] **Dependency mapping**: Infer service dependencies from cross-source error timing
 - [ ] **Session replay**: Reconstruct a request's journey across services
 
-### Phase 2.4 — Performance & Scale
-- [ ] **Pagination optimization**: Cursor-based pagination for large result sets (replace skip/limit)
-- [ ] **Compression**: gzip WebSocket messages for bandwidth reduction
-- [ ] **Index tuning**: Compound indexes for common query patterns (source + level + timestamp)
-- [ ] **Archival**: Move old analytics snapshots to a separate collection or cold storage
+### Phase 3.4 — Performance & Scale
+- [ ] **Cursor-based pagination**: Replace skip/limit for large result sets
+- [ ] **WebSocket compression**: gzip messages for bandwidth reduction
+- [ ] **Compound indexes**: Optimized indexes for common query patterns (source + level + timestamp)
+- [ ] **Archival**: Move old analytics snapshots to cold storage
 - [ ] **Connection pooling**: Configurable MongoDB connection pool size
-- [ ] **Metrics endpoint**: Prometheus-compatible `/metrics` for monitoring the monitor
+- [ ] **Prometheus metrics**: `/metrics` endpoint for monitoring the monitor
 
-### Phase 2.5 — Multi-User & Deployment
+### Phase 3.5 — Multi-User & Deployment
 - [ ] **Authentication**: Basic auth or API key for dashboard access
 - [ ] **Read-only mode**: Disable container filter changes and other mutations
 - [ ] **Multi-instance**: Stateless API servers sharing the same MongoDB
-- [ ] **Kubernetes support**: Kubernetes API client for pod log collection (alternative to Docker)
+- [ ] **Kubernetes support**: Kubernetes API client for pod log collection
 - [ ] **Helm chart**: Kubernetes deployment template
 - [ ] **ARM builds**: Cross-compilation for ARM64 (Raspberry Pi, AWS Graviton)
 
-### Phase 3.0 — Advanced Analysis
+### Phase 4.0 — Advanced Analysis
 - [ ] **Log classification**: Auto-categorize log entries (deployment, crash, performance, security)
 - [ ] **Trend analysis**: Detect gradual increases in error rates over days/weeks
 - [ ] **Root cause suggestion**: Use pattern analysis to suggest probable root causes
@@ -124,6 +156,7 @@
 - [ ] Consider OpenTelemetry integration for self-monitoring
 - [ ] Add graceful shutdown handling (drain WebSocket connections, flush pending batches)
 - [ ] Document MongoDB replica set support and connection string options
+- [ ] Add WebSocket-driven updates for Queries tab (replace polling)
 
 ## Contributing
 
@@ -140,3 +173,5 @@
 - **Single binary deployment**: Frontend embedded at compile time. Copy one file, run it.
 - **Graceful degradation**: Docker unavailable? File-only mode. No API key? Local summaries. No logs? Empty state, not errors.
 - **Real-time first**: WebSocket-driven updates. No polling from the frontend except for insights (60s interval).
+- **Cost-conscious AI**: Smart model routing minimizes API costs without sacrificing quality. Client-side caching avoids redundant API calls.
+- **Privacy-first**: Runtime API keys stored in-memory only, never written to disk. Safe config subset strips all secrets.
