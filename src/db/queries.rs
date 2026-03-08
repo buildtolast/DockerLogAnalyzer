@@ -19,9 +19,9 @@ fn log_entry_to_doc(entry: &LogEntry) -> Document {
         "ingested_at": bson::DateTime::from_chrono(entry.ingested_at),
         "line_count": entry.line_count as i32,
     };
-    // Store normalized pattern for ERROR/WARN/FATAL entries (used by pattern grouping)
+    // Store normalized pattern for ERROR/FATAL entries (used by pattern grouping)
     match entry.level {
-        LogLevel::Error | LogLevel::Warn | LogLevel::Fatal => {
+        LogLevel::Error | LogLevel::Fatal => {
             let first_line = entry.message.split('\n').next().unwrap_or("");
             d.insert("normalized_pattern", normalize_message(first_line));
         }

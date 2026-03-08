@@ -41,12 +41,12 @@ pub async fn get_top_patterns(
 ) -> Result<Vec<PatternGroup>, crate::error::DlaError> {
     let collection = db.collection::<mongodb::bson::Document>("log_entries");
 
-    // Aggregate across ALL error/warn/fatal logs for this source using
+    // Aggregate across ERROR/FATAL logs for this source using
     // the pre-computed normalized_pattern field (stored at ingestion)
     let pipeline = vec![
         doc! { "$match": {
             "source": source,
-            "level": { "$in": ["ERROR", "WARN", "FATAL"] },
+            "level": { "$in": ["ERROR", "FATAL"] },
             "normalized_pattern": { "$exists": true },
         }},
         doc! { "$group": {

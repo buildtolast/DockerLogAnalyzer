@@ -110,8 +110,13 @@
 }
 
 .perf-num {
-  text-align: right;
+  text-align: center;
   font-variant-numeric: tabular-nums;
+}
+
+/* Center-align numeric column headers to match perf-num cells */
+.perf-table thead th:not(:first-child) {
+  text-align: center;
 }
 
 /* Latency color coding */
