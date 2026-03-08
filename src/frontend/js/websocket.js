@@ -65,6 +65,10 @@ var WS = (function() {
         State.emit('sourceDiscovered', { source: msg.source, file_path: msg.file_path });
         break;
 
+      case 'metrics_update':
+        State.setPerfMetrics(msg.snapshot || null);
+        break;
+
       case 'connected':
         State.setSources(msg.sources || []);
         State.setTotalLogs(msg.total_logs || 0);

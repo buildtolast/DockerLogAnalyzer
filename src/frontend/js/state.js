@@ -33,8 +33,15 @@ var State = (function() {
     logRate: 0,
     // Container filter
     containers: [],
-    // Suppressed insight patterns
-    suppressed: JSON.parse(localStorage.getItem('dla_suppressed') || '[]'),
+    // Suppressed insight patterns — reset on start unless persist preference is on
+    suppressPersist: localStorage.getItem('dla_suppress_persist') === 'true',
+    suppressed: (localStorage.getItem('dla_suppress_persist') === 'true')
+      ? JSON.parse(localStorage.getItem('dla_suppressed') || '[]')
+      : [],
+    // Performance metrics
+    perfMetrics: null,
+    // AI API usage
+    aiUsage: null,
   };
 
   function on(event, callback) {
@@ -196,6 +203,26 @@ var State = (function() {
     emit('suppressedChanged', list);
   }
 
+  function setSuppressPersist(val) {
+    state.suppressPersist = val;
+    if (val) {
+      localStorage.setItem('dla_suppress_persist', 'true');
+    } else {
+      localStorage.removeItem('dla_suppress_persist');
+    }
+    emit('suppressPersistChanged', val);
+  }
+
+  function setPerfMetrics(data) {
+    state.perfMetrics = data;
+    emit('perfMetricsChanged', data);
+  }
+
+  function setAiUsage(data) {
+    state.aiUsage = data;
+    emit('aiUsageChanged', data);
+  }
+
   function resetAnalyticsCache() {
     if (analyticsThrottleTimer) {
       clearTimeout(analyticsThrottleTimer);
@@ -225,6 +252,9 @@ var State = (function() {
     setAiAvailable: setAiAvailable,
     setContainers: setContainers,
     setSuppressed: setSuppressed,
+    setSuppressPersist: setSuppressPersist,
+    setPerfMetrics: setPerfMetrics,
+    setAiUsage: setAiUsage,
     resetAnalyticsCache: resetAnalyticsCache,
   };
 })();

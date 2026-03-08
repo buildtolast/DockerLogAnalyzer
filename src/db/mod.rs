@@ -84,10 +84,22 @@ async fn ensure_indexes(db: &Database) -> Result<(), mongodb::error::Error> {
             .build()
     ).await?;
 
-    // Text index on message for full-text search
+    // Compound text index: source prefix narrows text search scope dramatically
+    // When source is specified, MongoDB filters to that source BEFORE text-scanning
+    // Note: MongoDB only allows one text index per collection, so drop any old
+    // standalone text index first (ignore errors if it doesn't exist)
+    let _ = log_entries.drop_index("message_text").await;
     log_entries.create_index(
         IndexModel::builder()
-            .keys(doc! { "message": "text" })
+            .keys(doc! { "source": 1, "message": "text" })
+            .build()
+    ).await?;
+
+    // ESR-optimal compound: source (equality) + level (equality) + timestamp (range/sort)
+    // Covers the most common search pattern: filter by source + level with timestamp sort
+    log_entries.create_index(
+        IndexModel::builder()
+            .keys(doc! { "source": 1, "level": 1, "timestamp": -1 })
             .build()
     ).await?;
 

@@ -52,6 +52,7 @@ var Logs = (function() {
   }
 
   function renderTable(results) {
+    var t0 = performance.now();
     var tbody = document.getElementById('log-table-body');
     var emptyState = document.getElementById('empty-state');
     var pagination = document.getElementById('pagination');
@@ -151,6 +152,8 @@ var Logs = (function() {
 
     tbody.innerHTML = '';
     tbody.appendChild(frag);
+
+    Perf.recordRender('Search', performance.now() - t0);
 
     // Update pagination with suppressed count info
     updatePagination(results, suppressedCount);
@@ -263,9 +266,15 @@ var Logs = (function() {
     var sq = State.state.searchQuery || '';
     var durationMins = DURATION_STEPS[summaryDurationIdx] || 60;
     var suppressed = State.state.suppressed || [];
-    var supFingerprint = suppressed.length;
-    for (var si = 0; si < suppressed.length; si++) {
-      supFingerprint += (suppressed[si].key || '').length;
+    var suppressedPatterns = [];
+    for (var i = 0; i < suppressed.length; i++) {
+      if (suppressed[i].pattern) {
+        suppressedPatterns.push(suppressed[i].pattern);
+      }
+    }
+    var supFingerprint = suppressedPatterns.length;
+    for (var si = 0; si < suppressedPatterns.length; si++) {
+      supFingerprint += suppressedPatterns[si].length;
     }
     // Include excluded sources so cache busts when sources toggle
     var excludedSources = App.getExcludedSources();
@@ -274,59 +283,69 @@ var Logs = (function() {
     if (cacheKey === lastSummaryKey) return; // already showing this summary
     lastSummaryKey = cacheKey;
 
-    // Abort previous — increment request ID so stale handlers are ignored
-    var myRequestId = ++summaryRequestId;
-    if (summaryRequest) { summaryRequest.abort(); summaryRequest = null; }
-
     // Compute time window from slider duration
     var now = new Date();
     var from = new Date(now.getTime() - durationMins * 60000);
+    var fromISO = from.toISOString();
+    var toISO = now.toISOString();
 
-    var payload = {
-      from: from.toISOString(),
-      to: now.toISOString(),
-    };
-    if (sq) payload.query = sq;
-
-    // Send suppressed patterns so the backend excludes them
-    var suppressedPatterns = [];
-    for (var i = 0; i < suppressed.length; i++) {
-      if (suppressed[i].pattern) {
-        suppressedPatterns.push(suppressed[i].pattern);
-      }
-    }
-    if (suppressedPatterns.length > 0) {
-      payload.suppressed_patterns = suppressedPatterns;
-    }
-
-    // Send included sources when there are exclusions
+    // Included sources
+    var includedSources = null;
     if (excludedSources.length > 0) {
       var allSources = State.state.sources || [];
-      var includedSources = [];
+      includedSources = [];
       for (var xi = 0; xi < allSources.length; xi++) {
         var srcName = typeof allSources[xi] === 'string' ? allSources[xi] : allSources[xi].name;
         if (excludedSources.indexOf(srcName) < 0) {
           includedSources.push(srcName);
         }
       }
-      if (includedSources.length > 0) {
-        payload.sources = includedSources;
-      }
+    }
+
+    // --- Smart cache: check if we can reuse a cached summary ---
+    var cached = App.getCachedSummary(fromISO, toISO, includedSources, sq);
+    if (cached && !App.shouldRefetchSummary(cached, suppressedPatterns)) {
+      // Use cached summary — it's still valid (only additive suppressions)
+      summaryEl.style.display = 'flex';
+      renderInlineSummary(summaryEl, { summary_text: cached.text });
+      return;
+    }
+
+    // Abort previous — increment request ID so stale handlers are ignored
+    var myRequestId = ++summaryRequestId;
+    if (summaryRequest) { summaryRequest.abort(); summaryRequest = null; }
+
+    var payload = {
+      from: fromISO,
+      to: toISO,
+    };
+    if (sq) payload.query = sq;
+
+    if (suppressedPatterns.length > 0) {
+      payload.suppressed_patterns = suppressedPatterns;
+    }
+
+    if (includedSources && includedSources.length > 0) {
+      payload.sources = includedSources;
     }
 
     summaryEl.style.display = 'flex';
     summaryEl.innerHTML = '<span class="search-summary-loading">Generating summary\u2026</span>';
     applySummarySeverity();
 
+    var tSum0 = performance.now();
     summaryRequest = new XMLHttpRequest();
     summaryRequest.open('POST', '/api/summarize', true);
     summaryRequest.setRequestHeader('Content-Type', 'application/json');
     summaryRequest.onload = function() {
+      Perf.recordXhr('Summarize', performance.now() - tSum0);
       if (myRequestId !== summaryRequestId) return; // stale — ignore
       summaryRequest = null;
       if (this.status === 200) {
         try {
           var result = JSON.parse(this.responseText);
+          // Cache the summary for reuse
+          App.setCachedSummary(fromISO, toISO, includedSources, sq, result.summary_text, suppressedPatterns);
           renderInlineSummary(summaryEl, result);
         } catch (e) {
           summaryEl.style.display = 'none';

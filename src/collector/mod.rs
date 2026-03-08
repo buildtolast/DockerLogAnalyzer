@@ -13,7 +13,7 @@ use mongodb::Database;
 
 use crate::api::websocket;
 use crate::db::queries;
-use crate::models::{LogEntry, WsMessage, DashboardState};
+use crate::models::{LogEntry, WsMessage, DashboardState, SharedPerfMetrics};
 
 pub type WsClients = Arc<RwLock<Vec<tokio::sync::mpsc::UnboundedSender<String>>>>;
 pub type SharedContainerFilter = Arc<RwLock<HashSet<String>>>;
@@ -51,6 +51,7 @@ pub async fn ingest_entries(
     db: &Database,
     ws_clients: &WsClients,
     state: &Arc<RwLock<DashboardState>>,
+    perf: &SharedPerfMetrics,
 ) {
     if entries.is_empty() {
         return;
@@ -59,8 +60,14 @@ pub async fn ingest_entries(
     let entry_count = entries.len();
 
     // Insert into MongoDB
+    let insert_start = std::time::Instant::now();
     match queries::insert_log_entries(db, &entries).await {
         Ok(inserted) => {
+            {
+                let mut pm = perf.write().await;
+                pm.mongodb_insert.record(insert_start.elapsed().as_secs_f64() * 1000.0);
+                pm.entries_ingested += entry_count as u64;
+            }
             debug!("Inserted {} log entries", inserted);
         }
         Err(e) => {
@@ -103,7 +110,7 @@ pub async fn ingest_entries(
         timestamp: Utc::now(),
     };
     if let Ok(json) = serde_json::to_string(&msg) {
-        websocket::broadcast(ws_clients, &json).await;
+        websocket::broadcast(ws_clients, &json, Some(perf)).await;
     }
 }
 
@@ -114,6 +121,7 @@ pub async fn run_collector(
     ws_clients: WsClients,
     state: Arc<RwLock<DashboardState>>,
     container_filter: SharedContainerFilter,
+    perf: SharedPerfMetrics,
 ) {
     let log_path = PathBuf::from(&log_dir);
     let mut tracker = FileTracker::new();
@@ -124,6 +132,7 @@ pub async fn run_collector(
 
     loop {
         interval.tick().await;
+        let cycle_start = std::time::Instant::now();
 
         // Read current container filter
         let filter = container_filter.read().await.clone();
@@ -167,7 +176,7 @@ pub async fn run_collector(
                     file_path: path.display().to_string(),
                 };
                 if let Ok(json) = serde_json::to_string(&msg) {
-                    websocket::broadcast(&ws_clients, &json).await;
+                    websocket::broadcast(&ws_clients, &json, None).await;
                 }
             }
 
@@ -204,7 +213,12 @@ pub async fn run_collector(
         }
 
         if !all_new_entries.is_empty() {
-            ingest_entries(all_new_entries, &db, &ws_clients, &state).await;
+            ingest_entries(all_new_entries, &db, &ws_clients, &state, &perf).await;
+        }
+
+        {
+            let mut pm = perf.write().await;
+            pm.collector_cycle.record(cycle_start.elapsed().as_secs_f64() * 1000.0);
         }
     }
 }

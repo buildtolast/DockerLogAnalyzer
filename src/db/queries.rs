@@ -121,6 +121,7 @@ pub async fn insert_log_entries(db: &Database, entries: &[LogEntry]) -> Result<u
 }
 
 /// Search log entries with filters and pagination
+/// Uses $facet aggregation to get count + page in a single MongoDB round-trip
 pub async fn search_logs(db: &Database, query: &SearchQuery) -> Result<SearchResult, DlaError> {
     let collection = db.collection::<Document>("log_entries");
 
@@ -177,20 +178,48 @@ pub async fn search_logs(db: &Database, query: &SearchQuery) -> Result<SearchRes
     let limit = query.limit_or_default();
     let skip = (page - 1) * limit;
 
-    // Count total matching documents
-    let total = collection.count_documents(filter.clone()).await? as u64;
+    // Single-pass $facet: count + page in one MongoDB round-trip
+    let pipeline = vec![
+        doc! { "$match": filter },
+        doc! { "$facet": {
+            "metadata": [
+                { "$count": "total" }
+            ],
+            "data": [
+                { "$sort": { "timestamp": -1 } },
+                { "$skip": skip as i64 },
+                { "$limit": limit as i64 },
+            ]
+        }},
+    ];
+
+    let mut cursor = collection.aggregate(pipeline).await?;
+    let mut entries = Vec::new();
+    let mut total: u64 = 0;
+
+    if let Some(result) = cursor.try_next().await? {
+        // Extract total count from metadata facet
+        if let Ok(metadata) = result.get_array("metadata") {
+            if let Some(Bson::Document(meta_doc)) = metadata.first() {
+                total = meta_doc.get_i64("total")
+                    .or_else(|_| meta_doc.get_i32("total").map(|v| v as i64))
+                    .unwrap_or(0) as u64;
+            }
+        }
+
+        // Extract page data from data facet
+        if let Ok(data) = result.get_array("data") {
+            for item in data {
+                if let Bson::Document(doc) = item {
+                    if let Some(entry) = doc_to_log_entry(doc) {
+                        entries.push(entry);
+                    }
+                }
+            }
+        }
+    }
+
     let pages = if total == 0 { 1 } else { (total + limit - 1) / limit };
-
-    // Fetch page
-    let options = FindOptions::builder()
-        .sort(doc! { "timestamp": -1 })
-        .skip(Some(skip))
-        .limit(Some(limit as i64))
-        .build();
-
-    let cursor = collection.find(filter).with_options(options).await?;
-    let docs: Vec<Document> = cursor.try_collect().await?;
-    let entries: Vec<LogEntry> = docs.iter().filter_map(doc_to_log_entry).collect();
 
     Ok(SearchResult {
         entries,

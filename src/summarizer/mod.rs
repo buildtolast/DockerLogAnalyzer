@@ -7,7 +7,7 @@ use tracing::{info, warn};
 
 use crate::db::queries;
 use crate::error::DlaError;
-use crate::models::{LogSummary, LogEntry};
+use crate::models::{LogSummary, LogEntry, SharedApiUsage};
 
 /// Check if AI summarization is available (Claude API)
 pub fn is_available(api_key: &Option<String>) -> bool {
@@ -20,11 +20,13 @@ pub fn is_available(api_key: &Option<String>) -> bool {
 pub async fn summarize_window(
     db: &Database,
     api_key: Option<&str>,
+    model: &str,
     from: DateTime<Utc>,
     to: DateTime<Utc>,
     sources: Option<&[String]>,
     query: Option<&str>,
     suppressed_patterns: &[String],
+    api_usage: Option<&SharedApiUsage>,
 ) -> Result<LogSummary, DlaError> {
     // Fetch logs for the window (chronological order)
     let entries = queries::get_logs_for_window(db, from, to, sources, query, 200).await?;
@@ -62,10 +64,46 @@ pub async fn summarize_window(
     // Choose summarization strategy: Claude API if key exists, otherwise local narrative
     let (summary_text, references) = match api_key {
         Some(key) if !key.is_empty() => {
-            info!("Using Claude API for summary");
+            // Smart model selection: analyze complexity and potentially downgrade
+            let effective_model = if let Some(tracker) = api_usage {
+                let t = tracker.read().await;
+                if t.smart_mode {
+                    let error_count = entries.iter().filter(|e| {
+                        matches!(e.level, crate::models::LogLevel::Error | crate::models::LogLevel::Fatal)
+                    }).count();
+                    let source_count = {
+                        let mut srcs = std::collections::HashSet::new();
+                        for e in &entries { srcs.insert(&e.source); }
+                        srcs.len()
+                    };
+                    let has_stack_traces = entries.iter().any(|e| e.line_count > 1 || e.message.contains('\n'));
+                    let smart = t.smart_select_model(entries.len(), error_count, source_count, has_stack_traces);
+                    if smart != model {
+                        info!("Smart mode: downgraded {} → {} (entries={}, errors={}, sources={}, stacks={})",
+                            model, smart, entries.len(), error_count, source_count, has_stack_traces);
+                    }
+                    smart
+                } else {
+                    model.to_string()
+                }
+            } else {
+                model.to_string()
+            };
+
+            info!("Using Claude API for summary (model: {})", effective_model);
             let prompt = build_prompt(&entries, from, to, query);
-            let text = claude::call_claude(key, &prompt).await?;
-            (text, vec![])
+            let result = claude::call_claude(key, &effective_model, &prompt).await?;
+
+            // Record API usage persistently
+            if let Some(usage) = &result.usage {
+                if let Some(tracker) = api_usage {
+                    let model_name = result.model.as_deref().unwrap_or(&effective_model);
+                    let mut t = tracker.write().await;
+                    t.record(model_name, usage.input_tokens, usage.output_tokens, "docker-log-analyzer");
+                }
+            }
+
+            (result.text, vec![])
         }
         _ => {
             info!("Using local narrative generator (no API key configured)");

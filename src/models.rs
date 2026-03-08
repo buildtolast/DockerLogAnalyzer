@@ -1,6 +1,8 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
+use tokio::sync::RwLock;
 
 // ─── Log Entry ───────────────────────────────────────────────
 
@@ -190,6 +192,10 @@ pub enum WsMessage {
         total_logs: u64,
         ai_available: bool,
     },
+    MetricsUpdate {
+        snapshot: PerfSnapshot,
+        timestamp: DateTime<Utc>,
+    },
 }
 
 // ─── Dashboard State (in-memory cache) ──────────────────────
@@ -215,6 +221,13 @@ pub struct SummarizeRequest {
     /// Normalized patterns to exclude from the summary (user-suppressed errors)
     #[serde(default)]
     pub suppressed_patterns: Vec<String>,
+    /// Optional model override for this request (e.g. "claude-haiku-4-5-20251001")
+    pub model: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SetModelRequest {
+    pub model: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -381,4 +394,438 @@ pub struct PatternVariation {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContainerFilterRequest {
     pub containers: Vec<String>,
+}
+
+// ─── Performance Metrics ─────────────────────────────────────
+
+pub type SharedPerfMetrics = Arc<RwLock<PerformanceMetrics>>;
+
+/// A single timing measurement
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TimingSample {
+    pub at: DateTime<Utc>,
+    pub duration_ms: f64,
+}
+
+/// Ring buffer of timing samples for one operation
+#[derive(Debug)]
+pub struct OperationMetrics {
+    pub samples: VecDeque<TimingSample>,
+    pub count: u64,
+    pub total_ms: f64,
+}
+
+impl Default for OperationMetrics {
+    fn default() -> Self {
+        Self {
+            samples: VecDeque::new(),
+            count: 0,
+            total_ms: 0.0,
+        }
+    }
+}
+
+impl OperationMetrics {
+    const MAX_SAMPLES: usize = 360;
+
+    pub fn record(&mut self, duration_ms: f64) {
+        let sample = TimingSample {
+            at: Utc::now(),
+            duration_ms,
+        };
+        self.samples.push_back(sample);
+        if self.samples.len() > Self::MAX_SAMPLES {
+            self.samples.pop_front();
+        }
+        self.count += 1;
+        self.total_ms += duration_ms;
+    }
+
+    pub fn avg_ms(&self) -> f64 {
+        if self.count == 0 { 0.0 } else { self.total_ms / self.count as f64 }
+    }
+
+    pub fn p95_ms(&self) -> f64 {
+        if self.samples.is_empty() { return 0.0; }
+        let mut vals: Vec<f64> = self.samples.iter().map(|s| s.duration_ms).collect();
+        vals.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let idx = ((vals.len() as f64) * 0.95).ceil() as usize;
+        vals[idx.min(vals.len() - 1)]
+    }
+
+    pub fn max_ms(&self) -> f64 {
+        self.samples.iter().map(|s| s.duration_ms).fold(0.0_f64, f64::max)
+    }
+
+    pub fn to_snapshot(&self) -> OpSnapshot {
+        OpSnapshot {
+            count: self.count,
+            avg_ms: (self.avg_ms() * 100.0).round() / 100.0,
+            p95_ms: (self.p95_ms() * 100.0).round() / 100.0,
+            max_ms: (self.max_ms() * 100.0).round() / 100.0,
+            last_ms: self.samples.back().map(|s| (s.duration_ms * 100.0).round() / 100.0).unwrap_or(0.0),
+        }
+    }
+}
+
+/// All performance metrics for the application
+#[derive(Debug, Default)]
+pub struct PerformanceMetrics {
+    // Collector
+    pub collector_cycle: OperationMetrics,
+    pub mongodb_insert: OperationMetrics,
+    pub entries_ingested: u64,
+    // Analyzer
+    pub analytics_compute: OperationMetrics,
+    pub query_detection: OperationMetrics,
+    // API endpoints
+    pub api_search: OperationMetrics,
+    pub api_summarize: OperationMetrics,
+    pub api_analytics: OperationMetrics,
+    pub api_insights: OperationMetrics,
+    // WebSocket
+    pub ws_client_count: usize,
+    pub ws_broadcasts: u64,
+    pub ws_broadcast_time: OperationMetrics,
+    // System
+    pub total_api_requests: u64,
+    pub total_api_errors: u64,
+}
+
+impl PerformanceMetrics {
+    pub fn snapshot(&self, uptime_secs: u64) -> PerfSnapshot {
+        PerfSnapshot {
+            collector_cycle: self.collector_cycle.to_snapshot(),
+            mongodb_insert: self.mongodb_insert.to_snapshot(),
+            entries_ingested: self.entries_ingested,
+            analytics_compute: self.analytics_compute.to_snapshot(),
+            query_detection: self.query_detection.to_snapshot(),
+            api_search: self.api_search.to_snapshot(),
+            api_summarize: self.api_summarize.to_snapshot(),
+            api_analytics: self.api_analytics.to_snapshot(),
+            api_insights: self.api_insights.to_snapshot(),
+            ws_client_count: self.ws_client_count,
+            ws_broadcasts: self.ws_broadcasts,
+            ws_broadcast_time: self.ws_broadcast_time.to_snapshot(),
+            uptime_secs,
+            total_api_requests: self.total_api_requests,
+            total_api_errors: self.total_api_errors,
+            api_latency_series: self.api_search.samples.iter().cloned().collect(),
+            collector_cycle_series: self.collector_cycle.samples.iter().cloned().collect(),
+        }
+    }
+}
+
+/// Serializable snapshot of performance metrics
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PerfSnapshot {
+    pub collector_cycle: OpSnapshot,
+    pub mongodb_insert: OpSnapshot,
+    pub entries_ingested: u64,
+    pub analytics_compute: OpSnapshot,
+    pub query_detection: OpSnapshot,
+    pub api_search: OpSnapshot,
+    pub api_summarize: OpSnapshot,
+    pub api_analytics: OpSnapshot,
+    pub api_insights: OpSnapshot,
+    pub ws_client_count: usize,
+    pub ws_broadcasts: u64,
+    pub ws_broadcast_time: OpSnapshot,
+    pub uptime_secs: u64,
+    pub total_api_requests: u64,
+    pub total_api_errors: u64,
+    pub api_latency_series: Vec<TimingSample>,
+    pub collector_cycle_series: Vec<TimingSample>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OpSnapshot {
+    pub count: u64,
+    pub avg_ms: f64,
+    pub p95_ms: f64,
+    pub max_ms: f64,
+    pub last_ms: f64,
+}
+
+// ─── API Usage Tracking (persistent to ~/.claude/) ──────────
+
+pub type SharedApiUsage = Arc<RwLock<ApiUsageTracker>>;
+
+/// Available Claude models with pricing (per million tokens)
+pub const CLAUDE_MODELS: &[(&str, &str, f64, f64)] = &[
+    // (model_id, display_name, input_$/MTok, output_$/MTok)
+    ("claude-haiku-4-5-20251001", "Haiku 4.5", 1.0, 5.0),
+    ("claude-sonnet-4-20250514", "Sonnet 4", 3.0, 15.0),
+    ("claude-sonnet-4-5-20250514", "Sonnet 4.5", 3.0, 15.0),
+    ("claude-opus-4-20250514", "Opus 4", 5.0, 25.0),
+];
+
+/// A single API call record for history
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApiCallRecord {
+    pub timestamp: String,
+    pub model: String,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cost_usd: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+}
+
+/// Persistent API usage data (serialized to ~/.claude/api_usage.json)
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ApiUsageData {
+    pub total_requests: u64,
+    pub total_input_tokens: u64,
+    pub total_output_tokens: u64,
+    pub total_cost_usd: f64,
+    pub history: Vec<ApiCallRecord>,
+}
+
+/// API key status for frontend display
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApiKeyStatus {
+    /// Whether any API key is configured (env or runtime)
+    pub configured: bool,
+    /// Whether AI features are enabled (user can toggle)
+    pub enabled: bool,
+    /// Where the key came from: "env", "user", or "none"
+    pub source: String,
+    /// Masked key for display (e.g., "sk-ant-...xY3z")
+    pub masked_key: Option<String>,
+    /// Whether smart model routing is enabled
+    pub smart_mode: bool,
+}
+
+/// In-memory tracker with disk persistence
+#[derive(Debug)]
+pub struct ApiUsageTracker {
+    pub data: ApiUsageData,
+    pub current_model: String,
+    /// Runtime API key (user-provided, NOT persisted to disk)
+    pub runtime_api_key: Option<String>,
+    /// Whether AI features are enabled (default: true if key exists)
+    pub ai_enabled: bool,
+    /// Whether env-var API key was configured at startup
+    pub env_key_configured: bool,
+    /// The env-var API key (kept for toggling back)
+    env_api_key: Option<String>,
+    /// Smart model routing: auto-select cheaper model when possible
+    pub smart_mode: bool,
+    file_path: std::path::PathBuf,
+}
+
+impl ApiUsageTracker {
+    const MAX_HISTORY: usize = 500;
+
+    /// Load from ~/.claude/api_usage.json, or create empty
+    pub fn load(default_model: &str, env_api_key: Option<String>) -> Self {
+        let file_path = Self::usage_file_path();
+        let data = if file_path.exists() {
+            match std::fs::read_to_string(&file_path) {
+                Ok(contents) => serde_json::from_str(&contents).unwrap_or_default(),
+                Err(_) => ApiUsageData::default(),
+            }
+        } else {
+            ApiUsageData::default()
+        };
+        let env_configured = env_api_key.as_ref().map_or(false, |k| !k.is_empty());
+        Self {
+            data,
+            current_model: default_model.to_string(),
+            runtime_api_key: None,
+            ai_enabled: env_configured,
+            env_key_configured: env_configured,
+            env_api_key: env_api_key,
+            smart_mode: true, // enabled by default for cost optimization
+            file_path,
+        }
+    }
+
+    /// Get the effective API key (runtime override > env var)
+    pub fn effective_api_key(&self) -> Option<&str> {
+        if !self.ai_enabled {
+            return None;
+        }
+        if let Some(ref key) = self.runtime_api_key {
+            if !key.is_empty() {
+                return Some(key.as_str());
+            }
+        }
+        self.env_api_key.as_deref()
+    }
+
+    /// Set a user-provided runtime API key (NOT persisted to disk)
+    pub fn set_runtime_key(&mut self, key: Option<String>) {
+        self.runtime_api_key = key;
+        // Auto-enable if a key is being set
+        if self.runtime_api_key.as_ref().map_or(false, |k| !k.is_empty()) {
+            self.ai_enabled = true;
+        }
+    }
+
+    /// Get API key status for frontend display
+    pub fn key_status(&self) -> ApiKeyStatus {
+        let has_key = self.effective_api_key().is_some();
+        let source = if self.runtime_api_key.as_ref().map_or(false, |k| !k.is_empty()) {
+            "user".to_string()
+        } else if self.env_key_configured {
+            "env".to_string()
+        } else {
+            "none".to_string()
+        };
+        let masked = self.effective_api_key().map(|k| Self::mask_key(k));
+        ApiKeyStatus {
+            configured: has_key,
+            enabled: self.ai_enabled,
+            source,
+            masked_key: masked,
+            smart_mode: self.smart_mode,
+        }
+    }
+
+    fn mask_key(key: &str) -> String {
+        if key.len() <= 12 {
+            return "***".to_string();
+        }
+        let prefix = &key[..8];
+        let suffix = &key[key.len()-4..];
+        format!("{}...{}", prefix, suffix)
+    }
+
+    /// Smart model selection based on log complexity
+    /// Returns the model to use (may downgrade to cheaper model)
+    pub fn smart_select_model(&self, entry_count: usize, error_count: usize, source_count: usize, has_stack_traces: bool) -> String {
+        if !self.smart_mode {
+            return self.current_model.clone();
+        }
+
+        // Simple heuristic for model selection:
+        // - Very simple (< 30 entries, < 3 errors, single source, no stack traces) → Haiku
+        // - Medium (< 100 entries, < 10 errors) → Sonnet 4 (cheapest sonnet)
+        // - Complex (everything else) → user's selected model
+        let is_simple = entry_count < 30 && error_count < 3 && source_count <= 1 && !has_stack_traces;
+        let is_medium = entry_count < 100 && error_count < 10 && !has_stack_traces;
+
+        if is_simple {
+            // Use Haiku (cheapest)
+            "claude-haiku-4-5-20251001".to_string()
+        } else if is_medium {
+            // Use Sonnet 4 (mid-tier)
+            "claude-sonnet-4-20250514".to_string()
+        } else {
+            // Use whatever the user selected
+            self.current_model.clone()
+        }
+    }
+
+    /// Record a completed API call and persist to disk
+    pub fn record(&mut self, model: &str, input_tokens: u64, output_tokens: u64, app_name: &str) {
+        let cost = Self::compute_cost(model, input_tokens, output_tokens);
+        let record = ApiCallRecord {
+            timestamp: chrono::Utc::now().to_rfc3339(),
+            model: model.to_string(),
+            input_tokens,
+            output_tokens,
+            cost_usd: cost,
+            app: Some(app_name.to_string()),
+        };
+        self.data.total_requests += 1;
+        self.data.total_input_tokens += input_tokens;
+        self.data.total_output_tokens += output_tokens;
+        self.data.total_cost_usd = ((self.data.total_cost_usd + cost) * 10000.0).round() / 10000.0;
+        self.data.history.push(record);
+        if self.data.history.len() > Self::MAX_HISTORY {
+            self.data.history.drain(0..self.data.history.len() - Self::MAX_HISTORY);
+        }
+        self.persist();
+    }
+
+    /// Get the pricing for a model (input_$/MTok, output_$/MTok)
+    pub fn model_pricing(model: &str) -> (f64, f64) {
+        for &(id, _, inp, out) in CLAUDE_MODELS {
+            if model.contains(id) || id.contains(model) {
+                return (inp, out);
+            }
+        }
+        if model.contains("haiku") { return (1.0, 5.0); }
+        if model.contains("opus") { return (5.0, 25.0); }
+        (3.0, 15.0) // default to sonnet pricing
+    }
+
+    fn compute_cost(model: &str, input_tokens: u64, output_tokens: u64) -> f64 {
+        let (in_rate, out_rate) = Self::model_pricing(model);
+        let cost = (input_tokens as f64 / 1_000_000.0) * in_rate
+                 + (output_tokens as f64 / 1_000_000.0) * out_rate;
+        (cost * 10000.0).round() / 10000.0
+    }
+
+    fn persist(&self) {
+        if let Some(parent) = self.file_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(json) = serde_json::to_string_pretty(&self.data) {
+            let _ = std::fs::write(&self.file_path, json);
+        }
+    }
+
+    fn usage_file_path() -> std::path::PathBuf {
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+        std::path::PathBuf::from(home).join(".claude").join("api_usage.json")
+    }
+
+    /// Snapshot for the frontend
+    pub fn snapshot(&self) -> ApiUsageSnapshot {
+        let recent: Vec<ApiCallRecord> = self.data.history.iter()
+            .rev().take(20).cloned().collect::<Vec<_>>()
+            .into_iter().rev().collect();
+        ApiUsageSnapshot {
+            total_requests: self.data.total_requests,
+            total_input_tokens: self.data.total_input_tokens,
+            total_output_tokens: self.data.total_output_tokens,
+            total_cost_usd: self.data.total_cost_usd,
+            current_model: self.current_model.clone(),
+            recent_history: recent,
+            available_models: CLAUDE_MODELS.iter().map(|&(id, name, inp, out)| {
+                ModelInfo { id: id.to_string(), name: name.to_string(), input_price: inp, output_price: out }
+            }).collect(),
+            key_status: self.key_status(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApiUsageSnapshot {
+    pub total_requests: u64,
+    pub total_input_tokens: u64,
+    pub total_output_tokens: u64,
+    pub total_cost_usd: f64,
+    pub current_model: String,
+    pub recent_history: Vec<ApiCallRecord>,
+    pub available_models: Vec<ModelInfo>,
+    pub key_status: ApiKeyStatus,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModelInfo {
+    pub id: String,
+    pub name: String,
+    pub input_price: f64,
+    pub output_price: f64,
+}
+
+/// Request to set/clear a runtime API key
+#[derive(Debug, Deserialize)]
+pub struct SetApiKeyRequest {
+    /// API key string; empty or null to clear
+    pub api_key: Option<String>,
+}
+
+/// Request to toggle AI or smart mode
+#[derive(Debug, Deserialize)]
+pub struct AiToggleRequest {
+    /// Enable/disable AI features
+    pub enabled: Option<bool>,
+    /// Enable/disable smart model routing
+    pub smart_mode: Option<bool>,
 }

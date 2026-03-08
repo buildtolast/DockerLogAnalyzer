@@ -106,10 +106,17 @@ var App = (function() {
       }
     });
 
-    // Keyboard: Escape to close panel
+    // Keyboard: Escape to close panel or settings modal
     document.addEventListener('keydown', function(e) {
-      if (e.key === 'Escape' && State.state.panelVisible) {
-        State.closePanel();
+      if (e.key === 'Escape') {
+        var modal = document.getElementById('ai-settings-overlay');
+        if (modal && modal.style.display !== 'none') {
+          modal.style.display = 'none';
+          return;
+        }
+        if (State.state.panelVisible) {
+          State.closePanel();
+        }
       }
     });
 
@@ -122,6 +129,9 @@ var App = (function() {
   }
 
   function switchView(view) {
+    // Deactivate perf polling when leaving perf view
+    Perf.deactivate();
+
     // Toggle view buttons
     var btns = document.querySelectorAll('.view-btn');
     for (var i = 0; i < btns.length; i++) {
@@ -134,11 +144,11 @@ var App = (function() {
       views[j].classList.toggle('active', views[j].id === 'view-' + view);
     }
 
-    // Show full search bar for search/stream, filter-only for analytics/queries
+    // Hide search bar entirely for perf view; show full for search/stream, filter-only for analytics/queries
     var searchBar = document.getElementById('search-bar');
     var searchInputWrap = searchBar ? searchBar.querySelector('.search-input-wrap') : null;
     if (searchBar) {
-      searchBar.style.display = ''; // always visible
+      searchBar.style.display = (view === 'perf') ? 'none' : '';
     }
     if (searchInputWrap) {
       searchInputWrap.style.display = (view === 'search' || view === 'stream') ? '' : 'none';
@@ -151,13 +161,17 @@ var App = (function() {
       fetchAnalytics();
     } else if (view === 'queries') {
       Queries.fetchAndRender();
+    } else if (view === 'perf') {
+      Perf.activate();
     }
   }
 
   function fetchAnalytics() {
+    var t0 = performance.now();
     var xhr = new XMLHttpRequest();
     xhr.open('GET', '/api/analytics', true);
     xhr.onload = function() {
+      Perf.recordXhr('Analytics', performance.now() - t0);
       if (this.status === 200) {
         try {
           var data = JSON.parse(this.responseText);
@@ -359,6 +373,233 @@ var App = (function() {
     return excludedSources.slice(); // return a copy
   }
 
+  // === AI Model Selection ===
+
+  function changeModel(modelId) {
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/ai-model', true);
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    xhr.onload = function() {
+      if (this.status === 200) {
+        Perf.fetchAiUsage();
+      } else {
+        console.error('Failed to change model:', this.responseText);
+      }
+    };
+    xhr.send(JSON.stringify({ model: modelId }));
+  }
+
+  // === AI Settings Modal ===
+
+  function openAiSettings() {
+    var overlay = document.getElementById('ai-settings-overlay');
+    if (overlay) overlay.style.display = '';
+    // Sync modal state with latest data
+    updateAiSettingsModal();
+  }
+
+  function closeAiSettings(e) {
+    if (e && e.target !== e.currentTarget) return;
+    var overlay = document.getElementById('ai-settings-overlay');
+    if (overlay) overlay.style.display = 'none';
+  }
+
+  function updateAiSettingsModal() {
+    var data = State.state.aiUsage;
+    if (!data || !data.key_status) return;
+    var ks = data.key_status;
+
+    // AI toggle button
+    var aiBtn = document.getElementById('ai-toggle-btn');
+    var aiLabel = document.getElementById('ai-toggle-label');
+    if (aiBtn) {
+      aiBtn.className = 'toggle-btn' + (ks.enabled ? ' on' : '');
+      if (aiLabel) aiLabel.textContent = ks.enabled ? 'Enabled' : 'Disabled';
+    }
+
+    // Smart mode toggle
+    var smartBtn = document.getElementById('smart-mode-btn');
+    var smartLabel = document.getElementById('smart-mode-label');
+    if (smartBtn) {
+      smartBtn.className = 'toggle-btn' + (ks.smart_mode ? ' on' : '');
+      if (smartLabel) smartLabel.textContent = ks.smart_mode ? 'Enabled' : 'Disabled';
+    }
+
+    // Key source badge
+    var srcBadge = document.getElementById('ai-key-source');
+    if (srcBadge) {
+      srcBadge.textContent = ks.source;
+      srcBadge.className = 'setting-badge ' + ks.source;
+    }
+
+    // Masked key display
+    var maskedEl = document.getElementById('ai-key-masked');
+    if (maskedEl) {
+      maskedEl.textContent = ks.masked_key ? 'Current key: ' + ks.masked_key : 'No API key configured';
+    }
+
+    // Model selector in settings
+    var modelSelect = document.getElementById('ai-settings-model');
+    if (modelSelect && data.available_models) {
+      var currentModel = data.current_model || '';
+      var html = '';
+      for (var i = 0; i < data.available_models.length; i++) {
+        var m = data.available_models[i];
+        var sel = (m.id === currentModel) ? ' selected' : '';
+        html += '<option value="' + Utils.escapeHtml(m.id) + '"' + sel + '>'
+          + Utils.escapeHtml(m.name) + ' ($' + m.input_price + '/$' + m.output_price + ' per MTok)'
+          + '</option>';
+      }
+      modelSelect.innerHTML = html;
+    }
+  }
+
+  function updateAiKeyIndicator(data) {
+    var btn = document.getElementById('ai-key-btn');
+    var dot = document.getElementById('ai-key-status-dot');
+    if (!btn || !dot || !data || !data.key_status) return;
+    var ks = data.key_status;
+
+    if (ks.enabled && ks.configured) {
+      btn.classList.add('active');
+      btn.title = 'AI: Active (' + ks.source + ' key)';
+      dot.className = 'ai-key-dot ' + (ks.source === 'user' ? 'user-key' : 'active');
+    } else if (ks.configured && !ks.enabled) {
+      btn.classList.remove('active');
+      btn.title = 'AI: Disabled (key configured)';
+      dot.className = 'ai-key-dot inactive';
+    } else {
+      btn.classList.remove('active');
+      btn.title = 'AI: No key configured — click to set up';
+      dot.className = 'ai-key-dot inactive';
+    }
+  }
+
+  function toggleAi() {
+    var data = State.state.aiUsage;
+    var newEnabled = !(data && data.key_status && data.key_status.enabled);
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/ai-toggle', true);
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    xhr.onload = function() {
+      if (this.status === 200) Perf.fetchAiUsage();
+    };
+    xhr.send(JSON.stringify({ enabled: newEnabled }));
+  }
+
+  function toggleSmartMode() {
+    var data = State.state.aiUsage;
+    var newSmart = !(data && data.key_status && data.key_status.smart_mode);
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/ai-toggle', true);
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    xhr.onload = function() {
+      if (this.status === 200) Perf.fetchAiUsage();
+    };
+    xhr.send(JSON.stringify({ smart_mode: newSmart }));
+  }
+
+  function saveApiKey() {
+    var input = document.getElementById('ai-key-input');
+    if (!input || !input.value.trim()) return;
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/ai-key', true);
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    xhr.onload = function() {
+      if (this.status === 200) {
+        input.value = '';
+        Perf.fetchAiUsage();
+      }
+    };
+    xhr.send(JSON.stringify({ api_key: input.value.trim() }));
+  }
+
+  function clearApiKey() {
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/ai-key', true);
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    xhr.onload = function() {
+      if (this.status === 200) Perf.fetchAiUsage();
+    };
+    xhr.send(JSON.stringify({ api_key: null }));
+  }
+
+  // === Summary Caching ===
+
+  // Cache: key = "from|to|sources|query", value = { text, timestamp, suppressed: [...] }
+  var summaryCache = {};
+
+  function getSummaryCacheKey(from, to, sources, query) {
+    var s = (sources || []).slice().sort().join(',');
+    return from + '|' + to + '|' + s + '|' + (query || '');
+  }
+
+  function getCachedSummary(from, to, sources, query) {
+    var key = getSummaryCacheKey(from, to, sources, query);
+    return summaryCache[key] || null;
+  }
+
+  function setCachedSummary(from, to, sources, query, summaryText, suppressed) {
+    var key = getSummaryCacheKey(from, to, sources, query);
+    summaryCache[key] = {
+      text: summaryText,
+      timestamp: Date.now(),
+      suppressed: (suppressed || []).slice(),
+    };
+    // Limit cache size
+    var keys = Object.keys(summaryCache);
+    if (keys.length > 20) {
+      // Remove oldest
+      var oldest = keys[0], oldestTime = summaryCache[keys[0]].timestamp;
+      for (var i = 1; i < keys.length; i++) {
+        if (summaryCache[keys[i]].timestamp < oldestTime) {
+          oldest = keys[i];
+          oldestTime = summaryCache[keys[i]].timestamp;
+        }
+      }
+      delete summaryCache[oldest];
+    }
+  }
+
+  // Check if suppressed patterns changed relative to cached version
+  function shouldRefetchSummary(cached, currentSuppressed) {
+    if (!cached) return true;
+    // If patterns were ADDED (more suppression), we can rephrase client-side (strip lines)
+    // If patterns were REMOVED (less suppression), we need a new API call
+    var cachedSet = {};
+    for (var i = 0; i < cached.suppressed.length; i++) cachedSet[cached.suppressed[i]] = true;
+    for (var j = 0; j < currentSuppressed.length; j++) {
+      // New suppression that wasn't in cache — can handle client-side
+    }
+    // Check if any previously-suppressed pattern was UN-suppressed
+    for (var k = 0; k < cached.suppressed.length; k++) {
+      if (currentSuppressed.indexOf(cached.suppressed[k]) < 0) {
+        return true; // Pattern was un-suppressed — need fresh summary
+      }
+    }
+    return false; // All changes are additive suppressions — use cache
+  }
+
+  // === App Title (dynamic from config) ===
+
+  function fetchAppConfig() {
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', '/api/config', true);
+    xhr.onload = function() {
+      if (this.status === 200) {
+        try {
+          var cfg = JSON.parse(this.responseText);
+          if (cfg.app_title) {
+            var titleEl = document.getElementById('app-title');
+            if (titleEl) titleEl.textContent = cfg.app_title;
+            document.title = cfg.app_title;
+          }
+        } catch (e) { /* ignore */ }
+      }
+    };
+    xhr.send();
+  }
+
   return {
     init: init,
     switchView: switchView,
@@ -368,5 +609,18 @@ var App = (function() {
     getExcludedSources: getExcludedSources,
     cycleTheme: cycleTheme,
     forceRefreshAnalytics: forceRefreshAnalytics,
+    changeModel: changeModel,
+    fetchAppConfig: fetchAppConfig,
+    openAiSettings: openAiSettings,
+    closeAiSettings: closeAiSettings,
+    toggleAi: toggleAi,
+    toggleSmartMode: toggleSmartMode,
+    saveApiKey: saveApiKey,
+    clearApiKey: clearApiKey,
+    updateAiKeyIndicator: updateAiKeyIndicator,
+    updateAiSettingsModal: updateAiSettingsModal,
+    getCachedSummary: getCachedSummary,
+    setCachedSummary: setCachedSummary,
+    shouldRefetchSummary: shouldRefetchSummary,
   };
 })();

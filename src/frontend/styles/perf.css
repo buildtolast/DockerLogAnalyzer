@@ -1,0 +1,138 @@
+/* === Observability Tab === */
+#view-perf {
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.perf-header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+/* Observability card overrides — center-aligned with accent colors */
+#view-perf .analytics-card {
+  text-align: center;
+  align-items: center;
+  position: relative;
+  overflow: hidden;
+}
+
+#view-perf .analytics-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--accent);
+  opacity: 0.6;
+}
+
+#view-perf .analytics-card .card-value {
+  color: var(--accent);
+  font-size: 32px;
+  letter-spacing: -0.5px;
+}
+
+#view-perf .analytics-card .card-label {
+  color: var(--text-secondary);
+}
+
+#view-perf .analytics-card .card-trend {
+  font-size: var(--font-size-xs);
+  font-family: var(--font-mono);
+}
+
+#view-perf .analytics-card .card-trend.spike {
+  color: var(--level-error);
+}
+
+/* Per-card accent colors via nth-child */
+#view-perf .analytics-card:nth-child(1)::before { background: var(--success); }
+#view-perf .analytics-card:nth-child(1) .card-value { color: var(--success); }
+
+#view-perf .analytics-card:nth-child(2)::before { background: var(--accent); }
+#view-perf .analytics-card:nth-child(2) .card-value { color: var(--accent); }
+
+#view-perf .analytics-card:nth-child(3)::before { background: var(--level-warn); }
+#view-perf .analytics-card:nth-child(3) .card-value { color: var(--level-warn); }
+
+#view-perf .analytics-card:nth-child(4)::before { background: #a371f7; }
+#view-perf .analytics-card:nth-child(4) .card-value { color: #a371f7; }
+
+#view-perf .analytics-card:nth-child(5)::before { background: var(--accent); }
+#view-perf .analytics-card:nth-child(5) .card-value { color: var(--text-primary); }
+
+#view-perf .analytics-card:nth-child(6)::before { background: var(--level-error); }
+#view-perf .analytics-card:nth-child(6) .card-value { color: var(--level-error); }
+
+/* Perf operations table */
+.perf-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}
+
+.perf-table thead th {
+  text-align: left;
+  padding: 8px 12px;
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  font-weight: 600;
+  border-bottom: 2px solid var(--border);
+  background: var(--bg-surface);
+}
+
+.perf-table tbody tr {
+  border-bottom: 1px solid var(--border-light);
+  transition: background var(--transition-fast);
+}
+
+.perf-table tbody tr:hover {
+  background: var(--bg-hover);
+}
+
+.perf-table td {
+  padding: 7px 12px;
+  color: var(--text-primary);
+}
+
+/* Operation name column */
+.perf-table td:first-child {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.perf-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Latency color coding */
+.perf-slow {
+  color: var(--level-error);
+  font-weight: 600;
+}
+
+.perf-warn {
+  color: var(--level-warn);
+  font-weight: 500;
+}
+
+/* Good latency — subtle green accent */
+.perf-good {
+  color: var(--success);
+}
+
+/* Section headings inside perf view */
+#view-perf h3 {
+  color: var(--text-primary);
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}

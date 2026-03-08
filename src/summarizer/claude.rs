@@ -2,7 +2,6 @@ use crate::error::DlaError;
 use serde::{Deserialize, Serialize};
 
 const CLAUDE_API_URL: &str = "https://api.anthropic.com/v1/messages";
-const CLAUDE_MODEL: &str = "claude-sonnet-4-20250514";
 
 #[derive(Serialize)]
 struct ClaudeRequest {
@@ -17,9 +16,19 @@ struct Message {
     content: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClaudeUsage {
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+}
+
 #[derive(Deserialize)]
 struct ClaudeResponse {
     content: Vec<ContentBlock>,
+    #[serde(default)]
+    usage: Option<ClaudeUsage>,
+    #[serde(default)]
+    model: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -29,12 +38,20 @@ struct ContentBlock {
     text: Option<String>,
 }
 
+/// Result from a Claude API call, including usage metrics
+#[derive(Debug, Clone)]
+pub struct ClaudeResult {
+    pub text: String,
+    pub usage: Option<ClaudeUsage>,
+    pub model: Option<String>,
+}
+
 /// Call Claude API to generate a log summary
-pub async fn call_claude(api_key: &str, prompt: &str) -> Result<String, DlaError> {
+pub async fn call_claude(api_key: &str, model: &str, prompt: &str) -> Result<ClaudeResult, DlaError> {
     let client = reqwest::Client::new();
 
     let request = ClaudeRequest {
-        model: CLAUDE_MODEL.to_string(),
+        model: model.to_string(),
         max_tokens: 1024,
         messages: vec![Message {
             role: "user".to_string(),
@@ -74,5 +91,9 @@ pub async fn call_claude(api_key: &str, prompt: &str) -> Result<String, DlaError
         return Err(DlaError::Anthropic("Empty response from Claude".into()));
     }
 
-    Ok(text)
+    Ok(ClaudeResult {
+        text,
+        usage: claude_response.usage,
+        model: claude_response.model,
+    })
 }

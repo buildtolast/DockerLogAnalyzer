@@ -654,10 +654,12 @@ var Analytics = (function() {
   }
 
   function render(snapshots) {
+    var t0 = performance.now();
     renderCards(snapshots);
     renderPatterns(snapshots);
     renderSourceBreakdown(snapshots);
     fetchAndRenderTimeline();
+    Perf.recordRender('Analytics', performance.now() - t0);
     // Update "last refreshed" timestamp
     var updatedEl = document.getElementById('analytics-updated');
     if (updatedEl) {

@@ -14,7 +14,7 @@ use mongodb::Database;
 use crate::api::websocket;
 use crate::collector::WsClients;
 use crate::db::queries;
-use crate::models::{AnalyticsSnapshot, DashboardState, WsMessage};
+use crate::models::{AnalyticsSnapshot, DashboardState, WsMessage, SharedPerfMetrics};
 
 /// Background analytics worker
 pub async fn run_analyzer(
@@ -22,6 +22,7 @@ pub async fn run_analyzer(
     ws_clients: WsClients,
     state: Arc<RwLock<DashboardState>>,
     poll_interval_secs: u64,
+    perf: SharedPerfMetrics,
 ) {
     let mut interval = time::interval(Duration::from_secs(poll_interval_secs));
     // Start scanning from 1 hour ago to re-derive queries from existing logs on restart
@@ -58,8 +59,13 @@ pub async fn run_analyzer(
         let mut snapshots = Vec::new();
 
         for source in &sources {
+            let compute_start = std::time::Instant::now();
             match compute_analytics(&db, source, window_start, now).await {
                 Ok(snapshot) => {
+                    {
+                        let mut pm = perf.write().await;
+                        pm.analytics_compute.record(compute_start.elapsed().as_secs_f64() * 1000.0);
+                    }
                     // Store in MongoDB
                     if let Err(e) = queries::insert_analytics_snapshot(&db, &snapshot).await {
                         error!("Failed to store analytics for {}: {}", source, e);
@@ -74,8 +80,13 @@ pub async fn run_analyzer(
 
         // Scan for MongoDB queries (only process entries ingested since last scan)
         for source in &sources {
+            let query_start = std::time::Instant::now();
             match query_detector::scan_logs_for_queries(&db, source, last_query_scan, now).await {
                 Ok(detected) => {
+                    {
+                        let mut pm = perf.write().await;
+                        pm.query_detection.record(query_start.elapsed().as_secs_f64() * 1000.0);
+                    }
                     if !detected.is_empty() {
                         debug!("Detected {} MongoDB queries from source '{}'", detected.len(), source);
                         if let Err(e) = queries::insert_detected_queries(&db, &detected).await {
@@ -108,7 +119,7 @@ pub async fn run_analyzer(
             timestamp: now,
         };
         if let Ok(json) = serde_json::to_string(&msg) {
-            websocket::broadcast(&ws_clients, &json).await;
+            websocket::broadcast(&ws_clients, &json, Some(&perf)).await;
         }
 
         debug!("Analytics computed for {} sources", snapshots.len());

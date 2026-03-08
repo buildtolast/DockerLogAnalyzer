@@ -37,11 +37,13 @@ var Search = (function() {
     var params = buildQueryParams();
     var url = '/api/logs?' + params;
 
+    var t0 = performance.now();
     currentRequest = new XMLHttpRequest();
     currentRequest.open('GET', url, true);
     currentRequest.setRequestHeader('Accept', 'application/json');
 
     currentRequest.onload = function() {
+      Perf.recordXhr('Search', performance.now() - t0);
       currentRequest = null;
       if (this.status === 200) {
         try {

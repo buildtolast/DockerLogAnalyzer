@@ -6,7 +6,7 @@ use tokio::sync::RwLock;
 use tracing::{info, debug};
 
 use crate::collector::WsClients;
-use crate::models::{DashboardState, WsMessage};
+use crate::models::{DashboardState, WsMessage, SharedPerfMetrics};
 
 /// WebSocket upgrade handler
 pub async fn ws_handler(
@@ -15,6 +15,7 @@ pub async fn ws_handler(
     ws_clients: web::Data<WsClients>,
     state: web::Data<Arc<RwLock<DashboardState>>>,
     _config: web::Data<crate::config::AppConfig>,
+    perf: web::Data<SharedPerfMetrics>,
 ) -> Result<HttpResponse, actix_web::Error> {
     let (response, mut session, mut msg_stream) = actix_ws::handle(&req, body)?;
 
@@ -38,6 +39,11 @@ pub async fn ws_handler(
     // Register client
     ws_clients.write().await.push(tx);
 
+    {
+        let mut pm = perf.write().await;
+        pm.ws_client_count += 1;
+    }
+
     info!("WebSocket client connected");
 
     // Forward broadcast messages to this client
@@ -51,6 +57,7 @@ pub async fn ws_handler(
     });
 
     // Read client messages (ping/pong/close)
+    let perf_for_reader = perf.get_ref().clone();
     actix_web::rt::spawn(async move {
         while let Some(Ok(msg)) = msg_stream.next().await {
             match msg {
@@ -66,6 +73,10 @@ pub async fn ws_handler(
                 _ => {}
             }
         }
+        {
+            let mut pm = perf_for_reader.write().await;
+            pm.ws_client_count = pm.ws_client_count.saturating_sub(1);
+        }
         writer_handle.abort();
     });
 
@@ -73,7 +84,13 @@ pub async fn ws_handler(
 }
 
 /// Broadcast a message to all connected WebSocket clients
-pub async fn broadcast(clients: &WsClients, message: &str) {
+pub async fn broadcast(clients: &WsClients, message: &str, perf: Option<&SharedPerfMetrics>) {
+    let start = std::time::Instant::now();
     let mut clients_guard = clients.write().await;
     clients_guard.retain(|tx| tx.send(message.to_string()).is_ok());
+    if let Some(perf) = perf {
+        let mut pm = perf.write().await;
+        pm.ws_broadcasts += 1;
+        pm.ws_broadcast_time.record(start.elapsed().as_secs_f64() * 1000.0);
+    }
 }

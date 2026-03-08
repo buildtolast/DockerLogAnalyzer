@@ -145,10 +145,16 @@ var Insights = (function() {
       var groups = groupSuppressed(suppressed);
 
       html += '<div class="suppressed-section">';
+      html += '<div class="suppressed-header">';
       html += '<button class="suppressed-toggle" onclick="Insights.toggleSuppressedList()">';
       html += '<span class="suppressed-toggle-icon' + (suppressedExpanded ? ' expanded' : '') + '">&#9656;</span>';
       html += 'Suppressed (' + groups.length + (groups.length !== totalSuppressed ? ' groups, ' + totalSuppressed + ' rules' : '') + ')';
       html += '</button>';
+      html += '<label class="suppress-persist-toggle" onclick="event.stopPropagation()" title="When enabled, suppressed patterns are remembered across application restarts">';
+      html += '<input type="checkbox" ' + (State.state.suppressPersist ? 'checked' : '') + ' onchange="Insights.togglePersist(this.checked)">';
+      html += '<span>Remember</span>';
+      html += '</label>';
+      html += '</div>';
 
       if (suppressedExpanded) {
         html += '<div class="suppressed-list">';
@@ -364,6 +370,10 @@ var Insights = (function() {
     render(lastInsights);
   }
 
+  function togglePersist(checked) {
+    State.setSuppressPersist(checked);
+  }
+
   function explore(index) {
     if (index < 0 || index >= lastInsights.length) return;
     var ins = lastInsights[index];
@@ -447,7 +457,12 @@ var Insights = (function() {
           showSummaryOverlay({ summary_text: 'Error parsing summary response.' }, ins);
         }
       } else {
-        showSummaryOverlay({ summary_text: 'Summary request failed (HTTP ' + this.status + '). The server may not have an API key configured, or there may be no logs in this time window.' }, ins);
+        var errMsg = 'Summary request failed (HTTP ' + this.status + ').';
+        try {
+          var errBody = JSON.parse(this.responseText);
+          if (errBody.error) errMsg += '\n\n' + errBody.error;
+        } catch (_) {}
+        showSummaryOverlay({ summary_text: errMsg }, ins);
       }
     };
     xhr.onerror = function() {
@@ -551,6 +566,7 @@ var Insights = (function() {
     unsuppress: unsuppress,
     unsuppressGroup: unsuppressGroup,
     toggleSuppressedList: toggleSuppressedList,
+    togglePersist: togglePersist,
     showSummaryOverlay: showSummaryOverlay,
     clearExplore: clearExplore,
     closeOverlay: closeOverlay,

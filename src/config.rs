@@ -30,6 +30,10 @@ pub struct AppConfig {
     #[arg(long, env = "ANTHROPIC_API_KEY")]
     pub anthropic_api_key: Option<String>,
 
+    /// Claude model for AI summaries (e.g., claude-haiku-4-20250514, claude-sonnet-4-20250514)
+    #[arg(long, env = "ANTHROPIC_MODEL", default_value = "claude-sonnet-4-20250514")]
+    pub anthropic_model: String,
+
     /// Server bind host
     #[arg(long, env = "SERVER_HOST", default_value = "0.0.0.0")]
     pub server_host: String,
@@ -61,6 +65,10 @@ pub struct AppConfig {
     /// Application MongoDB database name (for explain plans)
     #[arg(long, env = "APP_MONGO_DATABASE")]
     pub app_mongo_database: Option<String>,
+
+    /// Application title displayed in the header
+    #[arg(long, env = "APP_TITLE", default_value = "Docker Log Analyzer")]
+    pub app_title: String,
 }
 
 impl AppConfig {
@@ -98,6 +106,7 @@ impl AppConfig {
             containers: self.containers.clone(),
             docker_label_filter: self.docker_label_filter.clone(),
             app_mongo_configured: self.app_mongo_uri.is_some(),
+            app_title: self.app_title.clone(),
         }
     }
 
@@ -119,4 +128,5 @@ pub struct SafeConfig {
     pub containers: Vec<String>,
     pub docker_label_filter: Option<String>,
     pub app_mongo_configured: bool,
+    pub app_title: String,
 }

@@ -6,6 +6,7 @@
     Panel.initResize();
     Stream.initScrollDetection();
     Insights.init();
+    Perf.init();
 
     // View toggle buttons
     var viewBtns = document.querySelectorAll('.view-btn');
@@ -96,6 +97,9 @@
 
     // Start WebSocket
     WS.connect();
+
+    // Fetch app config for dynamic title
+    App.fetchAppConfig();
 
     // Initial search (loads recent logs)
     Search.execute();

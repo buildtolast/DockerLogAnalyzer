@@ -26,6 +26,7 @@ fn main() {
         "stream.css",
         "panel.css",
         "insights.css",
+        "perf.css",
         "settings.css",
     ];
 
@@ -41,6 +42,7 @@ fn main() {
         "stream.js",
         "panel.js",
         "insights.js",
+        "perf.js",
         "app.js",
         "init.js",
     ];
