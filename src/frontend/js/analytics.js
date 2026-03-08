@@ -96,9 +96,17 @@ var Analytics = (function() {
   function isPatternSuppressed(patText) {
     var suppressed = State.state.suppressed;
     for (var s = 0; s < suppressed.length; s++) {
-      var supTitle = suppressed[s].title;
+      var sup = suppressed[s];
+      var supTitle = sup.title;
+      var supKey = sup.key || '';
+
+      // PAT| pattern-based match (from search tab suppress button)
+      // These have a .pattern field with the normalized pattern text
+      if (sup.pattern && patText === sup.pattern) {
+        return true;
+      }
+
       // Key-based match: "RE|source|first40chars" — extract the pattern portion
-      var supKey = suppressed[s].key || '';
       if (supKey.indexOf('RE|') === 0) {
         var keyParts = supKey.split('|');
         if (keyParts.length >= 3) {
@@ -518,10 +526,12 @@ var Analytics = (function() {
     var now = Date.now();
     var rangeStart = now - timelineHours * 3600000;
 
-    // Aggregate snapshots into time buckets (sum across sources)
+    // Aggregate snapshots into time buckets (sum across sources, excluding hidden)
+    var excludedSources = App.getExcludedSources();
     var buckets = {};
     for (var i = 0; i < snapshots.length; i++) {
       var s = snapshots[i];
+      if (excludedSources.length > 0 && s.source && excludedSources.indexOf(s.source) >= 0) continue;
       var ts = new Date(s.computed_at || s.window_end).getTime();
       if (ts < rangeStart) continue;
       var bucketKey = Math.floor(ts / bucketMs) * bucketMs;
