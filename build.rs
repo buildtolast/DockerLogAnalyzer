@@ -27,6 +27,7 @@ fn main() {
         "panel.css",
         "insights.css",
         "perf.css",
+        "health.css",
         "settings.css",
     ];
 
@@ -43,6 +44,7 @@ fn main() {
         "panel.js",
         "insights.js",
         "perf.js",
+        "health.js",
         "app.js",
         "init.js",
     ];

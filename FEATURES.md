@@ -30,6 +30,21 @@ A comprehensive catalog of Docker Log Analyzer capabilities.
 
 ## Dashboard Views
 
+### Bird Eye View
+- **Multi-series line chart**: Single aggregated SVG chart with all sources overlaid as colored lines
+- **Error lines**: Solid lines in source-unique colors showing error counts over time
+- **Warning lines**: Dashed lines in matching source colors showing warning counts over time
+- **Hover tooltip**: Crosshair line at mouse position with tooltip showing per-source error/warning counts at that time bucket
+- **Interactive drill-down**: Click chart to drill down to nearest source's error/warning logs; click legend items for direct source drill-down
+- **Detail pane**: In-tab pane below the chart showing actual log entries for the selected source
+- **Time slider**: 15m, 30m, 1h, 2h, 3h, 6h range with 400ms debounce on change
+- **Auto-refresh**: Fetches fresh data every 30 seconds while the tab is active
+- **Suppression-aware**: Suppressed sources (via insight suppression) are hidden from the chart
+- **Source exclusion**: Sources excluded via filter chips are filtered out
+- **Auto-scaled Y-axis**: Grid lines with labels, niceMax rounding for clean axis values
+- **Responsive**: Chart re-renders on window resize
+- **Legend**: Clickable source pills with error/warning totals, line-type key (solid = error, dashed = warn)
+
 ### Search View
 - **Full-text search**: MongoDB text index powered search across log messages
 - **Filter by level**: ERROR, WARN, INFO, DEBUG, TRACE toggle buttons
@@ -228,7 +243,7 @@ Statistical anomaly detection comparing current error rate to 24-hour historical
 ## Frontend
 
 ### Single-File Deployment
-- 12 CSS modules + 13 JS modules + 3 HTML shell files assembled by `build.rs` at compile time
+- 13 CSS modules + 14 JS modules + 3 HTML shell files assembled by `build.rs` at compile time
 - Embedded in the binary via `include_str!` — no static file serving needed
 - Served from memory on any path not matching `/api/*` or `/ws`
 

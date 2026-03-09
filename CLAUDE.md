@@ -44,8 +44,8 @@ Real-time application log aggregation, analysis, and visualization dashboard. Ru
 - `src/frontend/shell_head.html` — HTML head
 - `src/frontend/shell_mid.html` — HTML body structure (topbar, AI settings modal, search bar, insights bar, views, panel, statusbar)
 - `src/frontend/shell_foot.html` — HTML close
-- `src/frontend/styles/` — 12 CSS modules: variables, layout, topbar, search, logs, analytics, queries, stream, panel, insights, perf, settings
-- `src/frontend/js/` — 13 JS modules: state, utils, websocket, search, logs, analytics, queries, stream, panel, insights, perf, app, init
+- `src/frontend/styles/` — 13 CSS modules: variables, layout, topbar, search, logs, analytics, queries, stream, panel, insights, perf, health, settings
+- `src/frontend/js/` — 14 JS modules: state, utils, websocket, search, logs, analytics, queries, stream, panel, insights, perf, health, app, init
 
 ### Build & Deploy
 - `build.rs` — Assembles frontend from `src/frontend/{styles/*.css, js/*.js, shell_*.html}` -> `$OUT_DIR/index.html`
@@ -64,14 +64,14 @@ Real-time application log aggregation, analysis, and visualization dashboard. Ru
 - **Shared state**: `Arc<RwLock<DashboardState>>` for in-memory cache, `SharedApiUsage` for API tracking
 - **Performance tracking**: `SharedPerfMetrics` for backend operation metrics (collector cycle, MongoDB insert, API latency, WebSocket broadcast)
 - **API usage tracking**: Persistent storage in `~/.claude/api_usage.json`, shared across sessions
-- **Frontend**: Modular source files (12 CSS + 13 JS + 3 HTML shell) assembled by `build.rs` at compile time. Vanilla JS, 3 themes, event pub/sub
+- **Frontend**: Modular source files (13 CSS + 14 JS + 3 HTML shell) assembled by `build.rs` at compile time. Vanilla JS, 3 themes, event pub/sub
 
 ## Config (CLI/Env)
 `LOG_DIR`, `MONGODB_URI`, `MONGODB_DATABASE`, `POLL_INTERVAL_SECS`, `LOG_RETENTION_DAYS`, `SERVER_HOST`, `SERVER_PORT`, `RUST_LOG`, `CONTAINERS`, `DOCKER_LABEL_FILTER`, `DOCKER_HOST`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `APP_TITLE`, `APP_MONGO_URI`, `APP_MONGO_DATABASE`
 
 ## Build & Test
 - `cargo build` / `cargo run` — Dev build + run
-- `cargo test --lib` — 77 unit tests
+- `cargo test --lib` — 100 unit tests
 - `./run.sh --demo` — Demo mode with sample data
 - `./run.sh --full` — Docker Compose full stack
 - `./run.sh --test` — Run tests
@@ -127,6 +127,8 @@ Real-time application log aggregation, analysis, and visualization dashboard. Ru
 | `/ws` | WebSocket | Real-time log stream + analytics + metrics |
 
 ## Recent Work
+- **Phase 2.4: Bird Eye View** — Aggregated multi-series error/warning time series chart (new tab). Single SVG with all sources as colored lines (solid=errors, dashed=warnings), hover crosshair + tooltip, click drill-down to actual logs, time slider (15m–6h), auto-refresh, suppression-aware
+- **Phase 2.3: Search & Filtering Improvements** — Fixed search to use `$regex` for exact substring matching (replaced `$text` OR semantics), added `regex_escape()` for safe user input, DB-level pattern filtering, source-level ingestion filtering
 - **Phase 2.2: AI Settings & Cost Optimization** — AI settings modal, runtime API key management, smart cost optimization (auto-select cheapest model based on complexity), summary caching, enable/disable AI toggle
 - **Phase 2.1: Observability & AI Usage** — Performance metrics dashboard, API usage tracking with persistent storage, topbar badges, model selection, container health monitoring
 - **Phase 2.0: MongoDB Query Analysis** — Query detection from logs, query shape grouping, explain plan execution, queries tab with filters, operation type distribution
@@ -139,6 +141,6 @@ Real-time application log aggregation, analysis, and visualization dashboard. Ru
 
 ## Codebase Stats
 - **23 Rust source files** (~6,500 lines)
-- **12 CSS modules** + **13 JS modules** + **3 HTML shell files** (~7,500 lines frontend)
-- **77 unit tests** covering: log parsing, pattern normalization, Docker log extraction, narrative generation, insight detection, keyword extraction, query detection, query shape normalization, explain plans
+- **13 CSS modules** + **14 JS modules** + **3 HTML shell files** (~8,000 lines frontend)
+- **100 unit tests** covering: log parsing, pattern normalization, Docker log extraction, narrative generation, insight detection, keyword extraction, query detection, query shape normalization, explain plans, regex escaping, suppressed source extraction, source-level ingestion filtering
 - **5 background workers**: file collector, Docker collector, analytics worker, retention cleanup, metrics broadcast

@@ -11,9 +11,9 @@ Replace GET polling on the Queries tab with WebSocket push updates for instant r
 - Consider client-side subscription (`{"subscribe": "queries"}`) to avoid broadcasting when no one is on the Queries tab
 
 ### Dashboard Enhancements
-- Sparkline charts on analytics cards using analytics history data
-- Timeline visualization showing error density across time windows
-- Source health grid with green/yellow/red status indicators
+- ~~Sparkline charts on analytics cards using analytics history data~~ (covered by Bird Eye View)
+- ~~Timeline visualization showing error density across time windows~~ (covered by Bird Eye View)
+- ~~Source health grid with green/yellow/red status indicators~~ (covered by Bird Eye View)
 - Keyboard shortcuts (`/` focus search, arrow keys for navigation)
 - Search history in localStorage with quick-access dropdown
 - Export search results as CSV or JSON

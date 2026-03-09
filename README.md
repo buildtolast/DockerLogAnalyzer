@@ -28,7 +28,7 @@ The demo mode starts MongoDB in Docker, launches the app, and generates realisti
 # Build from source
 cargo build --release
 
-# Run tests (77 unit tests)
+# Run tests (100 unit tests)
 cargo test --lib
 ```
 
@@ -109,6 +109,9 @@ The parser handles multiple formats automatically:
 - **Plain text**: Level inferred from content keywords
 
 ## Dashboard Views
+
+### Bird Eye View
+Aggregated multi-series error/warning time series chart. All sources overlaid on a single SVG line chart — solid lines for errors, dashed lines for warnings, each in the source's unique color. Hover crosshair with tooltip showing per-source error/warning counts at that time. Click the chart or legend items to drill down into actual log entries in an in-tab detail pane. Time slider (15m–6h), auto-refresh every 30s, respects suppression and source exclusion rules.
 
 ### Search
 Query logs with full-text search, filter by level/source/time filters, and paginate through results. Click any row to see full details in the side panel. Inline narrative summaries with adjustable time duration slider.
@@ -244,8 +247,8 @@ src/
     shell_head.html    HTML head
     shell_mid.html     HTML body structure (topbar, views, modal, statusbar)
     shell_foot.html    HTML close
-    styles/            12 CSS modules
-    js/                13 JS modules
+    styles/            13 CSS modules
+    js/                14 JS modules
 build.rs               Assembles frontend into single HTML at compile time
 run.sh                 Dev/demo/release runner script
 docker-compose.yml     Full stack deployment
@@ -254,14 +257,14 @@ docker-compose.yml     Full stack deployment
 ## Testing
 
 ```bash
-# Run all unit tests (77 tests)
+# Run all unit tests (100 tests)
 cargo test --lib
 
 # Or via the runner
 ./run.sh --test
 ```
 
-Tests cover: log parsing (5 formats), pattern normalization, Docker log extraction, narrative generation, insight detection, keyword extraction, query detection (MongoTemplate find/update/aggregate/count), query shape normalization, and explain plan execution.
+Tests cover: log parsing (5 formats), pattern normalization, Docker log extraction, narrative generation, insight detection, keyword extraction, query detection (MongoTemplate find/update/aggregate/count), query shape normalization, explain plan execution, regex escaping, suppressed source extraction, and source-level ingestion filtering.
 
 ## Themes
 

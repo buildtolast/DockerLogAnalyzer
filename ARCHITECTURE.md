@@ -7,9 +7,9 @@ This document describes the system architecture, data flow, and internal design 
 ```
 +-------------------------------------------------------------------------+
 |                        Browser (Single-Page App)                        |
-|   +----------+  +--------+  +-----------+  +---------+  +-----------+  |
-|   |  Search  |  | Stream |  | Analytics |  | Queries |  |Observabil.|  |
-|   +----+-----+  +----+---+  +-----+-----+  +----+----+  +-----+-----+  |
+|   +---------+ +--------+ +--------+ +-----------+ +-------+ +---------+  |
+|   |BirdEye  | | Search | | Stream | | Analytics | |Queries| |Observab.|  |
+|   +----+----+ +----+---+ +----+---+ +-----+-----+ +---+--+ +----+----+  |
 |        |             |            |              |              |        |
 |   +----+-----+  +----+---+  +----+------+       |              |        |
 |   | Insights |  | Panel  |  | AI Modal  |       |              |        |
@@ -132,8 +132,8 @@ src/
 |   +-- shell_head.html  --- HTML head
 |   +-- shell_mid.html   --- HTML body structure + AI modal
 |   +-- shell_foot.html  --- HTML close
-|   +-- styles/          --- 12 CSS modules
-|   +-- js/              --- 13 JS modules
+|   +-- styles/          --- 13 CSS modules
+|   +-- js/              --- 14 JS modules
 |
 +-- build.rs             --- Assembles frontend into single HTML
 ```
@@ -468,9 +468,9 @@ The frontend is a single HTML file assembled at compile time by `build.rs`.
 build.rs (compile time)
     |
     +-- Read shell_head.html          --- <html><head><style>
-    +-- Read styles/*.css (12 files)  --- Concatenate CSS
+    +-- Read styles/*.css (13 files)  --- Concatenate CSS
     +-- Read shell_mid.html           --- </style></head><body>...<script>
-    +-- Read js/*.js (13 files)       --- Concatenate JS
+    +-- Read js/*.js (14 files)       --- Concatenate JS
     +-- Read shell_foot.html          --- </script></body></html>
     |
     +-- Write $OUT_DIR/index.html     --- Single assembled file
@@ -509,8 +509,9 @@ var ModuleName = (function() {
 9. `panel.js` -- Detail panel + summarize button
 10. `insights.js` -- Proactive insight cards + suppression
 11. `perf.js` -- Performance metrics + AI usage display
-12. `app.js` -- Application coordinator, AI settings modal, summary cache, themes
-13. `init.js` -- DOMContentLoaded event wiring + config fetch
+12. `health.js` -- Bird Eye View: multi-series error/warning time series chart
+13. `app.js` -- Application coordinator, AI settings modal, summary cache, themes
+14. `init.js` -- DOMContentLoaded event wiring + config fetch
 
 ### CSS Architecture
 
@@ -518,7 +519,7 @@ CSS uses custom properties (CSS variables) defined in `variables.css`:
 - Three themes: GitHub Dark (default), VS Dark, High Contrast
 - Consistent spacing, colors, and font sizes across modules
 - Each module scoped to its own CSS file
-- 12 CSS files: variables, layout, topbar, search, logs, analytics, queries, stream, panel, insights, perf, settings
+- 13 CSS files: variables, layout, topbar, search, logs, analytics, queries, stream, panel, insights, perf, health, settings
 
 ## Shared State Model
 

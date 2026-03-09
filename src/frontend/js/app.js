@@ -129,8 +129,9 @@ var App = (function() {
   }
 
   function switchView(view) {
-    // Deactivate perf polling when leaving perf view
+    // Deactivate polling views when leaving
     Perf.deactivate();
+    Health.deactivate();
 
     // Toggle view buttons
     var btns = document.querySelectorAll('.view-btn');
@@ -144,11 +145,11 @@ var App = (function() {
       views[j].classList.toggle('active', views[j].id === 'view-' + view);
     }
 
-    // Hide search bar entirely for perf view; show full for search/stream, filter-only for analytics/queries
+    // Hide search bar entirely for perf/health views; show full for search/stream, filter-only for analytics/queries
     var searchBar = document.getElementById('search-bar');
     var searchInputWrap = searchBar ? searchBar.querySelector('.search-input-wrap') : null;
     if (searchBar) {
-      searchBar.style.display = (view === 'perf') ? 'none' : '';
+      searchBar.style.display = (view === 'perf' || view === 'health') ? 'none' : '';
     }
     if (searchInputWrap) {
       searchInputWrap.style.display = (view === 'search' || view === 'stream') ? '' : 'none';
@@ -163,6 +164,8 @@ var App = (function() {
       Queries.fetchAndRender();
     } else if (view === 'perf') {
       Perf.activate();
+    } else if (view === 'health') {
+      Health.activate();
     }
   }
 

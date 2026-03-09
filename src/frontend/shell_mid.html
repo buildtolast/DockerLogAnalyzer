@@ -19,6 +19,7 @@
         <span id="app-title" class="logo-text">Docker Log Analyzer</span>
       </div>
       <div class="view-toggle">
+        <button class="view-btn" data-view="health">Bird Eye View</button>
         <button class="view-btn active" data-view="search">Search</button>
         <button class="view-btn" data-view="stream">Stream</button>
         <button class="view-btn" data-view="analytics">Analytics</button>
@@ -218,6 +219,27 @@
         <h3>API Call History</h3>
         <div id="perf-ai-history"></div>
       </div>
+    </div>
+
+    <!-- Health View -->
+    <div id="view-health" class="view">
+      <div class="health-header">
+        <div class="health-header-left">
+          <h3 class="health-title">Bird Eye View</h3>
+          <span id="health-updated" class="health-updated"></span>
+        </div>
+        <div class="health-header-right">
+          <div class="health-slider-wrap">
+            <span class="health-slider-label">RANGE</span>
+            <input type="range" id="health-time-slider" class="health-time-slider" min="0" max="5" value="2" oninput="Health.setTimeStep(this.value)">
+            <span id="health-duration-label" class="health-duration-label">1h</span>
+          </div>
+          <button class="health-refresh-btn" onclick="Health.refresh()">&#x21bb; Refresh</button>
+        </div>
+      </div>
+      <div id="health-legend" class="health-legend"></div>
+      <div id="health-chart" class="health-chart-wrap"></div>
+      <div id="health-detail" class="health-detail" style="display:none"></div>
     </div>
 
     <!-- Detail Panel -->

@@ -89,14 +89,32 @@
 - [x] Client-side summary caching with suppression-aware invalidation
 - [x] Three built-in themes (GitHub Dark, VS Dark, High Contrast) with localStorage persistence
 
+### Phase 2.3 — Search & Filtering Improvements
+- [x] Fixed search to use `$regex` for exact substring matching (replaced MongoDB `$text` OR semantics)
+- [x] Added `regex_escape()` function for safe user input in MongoDB `$regex` queries
+- [x] DB-level pattern filtering — exclude suppressed patterns from MongoDB aggregation
+- [x] Source-level ingestion filtering — skip ingestion of fully-suppressed sources at collector level
+
+### Phase 2.4 — Bird Eye View
+- [x] New "Bird Eye View" tab — first tab in the navigation bar
+- [x] Aggregated multi-series SVG line chart with all sources overlaid
+- [x] Solid lines for errors, dashed lines for warnings, each in source-unique color (`Utils.sourceColor()`)
+- [x] Hover crosshair + HTML tooltip showing per-source error/warning counts at the hovered time bucket
+- [x] Click chart to drill down to nearest source's logs; click legend items for direct source drill-down
+- [x] In-tab detail pane below chart showing actual error/warning log entries
+- [x] Time slider (15m, 30m, 1h, 2h, 3h, 6h) with 400ms debounce
+- [x] Auto-refresh every 30s while active, activate/deactivate lifecycle
+- [x] Suppression-aware: respects source-level and pattern-level suppression
+- [x] Source exclusion-aware: hidden sources filtered from chart
+- [x] Responsive: re-renders on window resize
+- [x] Auto-scaled Y-axis with grid lines and labels
+- [x] New files: `health.css`, `health.js`; modified: `shell_mid.html`, `build.rs`, `app.js`
+
 ---
 
 ## Planned Work
 
 ### Phase 3.0 — Dashboard Enhancements
-- [ ] **Sparkline charts**: Inline error rate trends on analytics cards using analytics history data
-- [ ] **Timeline visualization**: Horizontal timeline showing error density across the time window
-- [ ] **Source health grid**: Status-light grid showing all sources with green/yellow/red indicators
 - [ ] **Keyboard shortcuts**: `/` to focus search, `Esc` to close panel, arrow keys for navigation
 - [ ] **Search history**: Recent searches stored in localStorage with quick-access dropdown
 - [ ] **Export**: Download search results as CSV or JSON
