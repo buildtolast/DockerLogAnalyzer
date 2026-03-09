@@ -1,11 +1,23 @@
 // === Utility Functions ===
 var Utils = (function() {
 
-  // Source colors (consistent palette)
+  // Source colors — maximally distinct hues for dark backgrounds
   var SOURCE_COLORS = [
-    '#58a6ff', '#3fb950', '#d29922', '#f85149', '#bc8cff',
-    '#79c0ff', '#56d364', '#e3b341', '#ff7b72', '#d2a8ff',
-    '#39d353', '#db6d28', '#a5d6ff', '#7ee787', '#f0883e',
+    '#3b82f6', // blue
+    '#22c55e', // green
+    '#ef4444', // red
+    '#f59e0b', // amber
+    '#a855f7', // purple
+    '#06b6d4', // cyan
+    '#ec4899', // pink
+    '#f97316', // orange
+    '#14b8a6', // teal
+    '#8b5cf6', // indigo
+    '#84cc16', // lime
+    '#e11d48', // rose
+    '#0ea5e9', // sky
+    '#d946ef', // fuchsia
+    '#10b981', // emerald
   ];
 
   var sourceColorMap = {};

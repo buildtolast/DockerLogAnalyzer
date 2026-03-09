@@ -33,6 +33,8 @@ fn main() {
 
     // JS files in dependency order (state first, init last)
     let js_files = [
+        "d3-path.min.js",
+        "d3-shape.min.js",
         "state.js",
         "utils.js",
         "websocket.js",

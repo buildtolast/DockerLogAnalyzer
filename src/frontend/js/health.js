@@ -228,6 +228,23 @@ var Health = (function() {
     return buckets;
   }
 
+  // ─── D3 Curve Generators (monotone cubic interpolation) ──
+  // Uses vendored d3-shape v3.2: curveMonotoneX preserves monotonicity,
+  // never overshoots local extrema — ideal for time-series data.
+
+  var d3Line = d3.line()
+    .x(function(p) { return p[0]; })
+    .y(function(p) { return p[1]; })
+    .curve(d3.curveMonotoneX);
+
+  var d3AreaGen = function(baseline) {
+    return d3.area()
+      .x(function(p) { return p[0]; })
+      .y0(baseline)
+      .y1(function(p) { return p[1]; })
+      .curve(d3.curveMonotoneX);
+  };
+
   // ─── Chart Rendering ──────────────────────────────────────
 
   function renderChart(data) {
@@ -283,38 +300,24 @@ var Health = (function() {
       var color = Utils.sourceColor(entry.source);
       var buckets = entry._buckets;
 
-      // Area fill for errors (subtle)
-      var areaPoints = '';
-      var firstX = PAD_L;
-      var lastX = PAD_L + ((bucketCount - 1) / xDenom) * chartW;
+      // Build point arrays for smooth curves
+      var errPts = [];
+      var warnPts = [];
+      for (var pi = 0; pi < buckets.length; pi++) {
+        var px = PAD_L + (pi / xDenom) * chartW;
+        errPts.push([px, PAD_T + chartH - (buckets[pi].error / globalMax) * chartH]);
+        warnPts.push([px, PAD_T + chartH - (buckets[pi].warn / globalMax) * chartH]);
+      }
       var baseline = PAD_T + chartH;
 
-      areaPoints = firstX.toFixed(1) + ',' + baseline.toFixed(1) + ' ';
-      for (var ai = 0; ai < buckets.length; ai++) {
-        var ax = PAD_L + (ai / xDenom) * chartW;
-        var ay = PAD_T + chartH - (buckets[ai].error / globalMax) * chartH;
-        areaPoints += ax.toFixed(1) + ',' + ay.toFixed(1) + ' ';
-      }
-      areaPoints += lastX.toFixed(1) + ',' + baseline.toFixed(1);
-      svg += '<polygon points="' + areaPoints + '" fill="' + color + '" opacity="0.08"/>';
+      // Area fill for errors (smooth, D3 monotone)
+      svg += '<path d="' + d3AreaGen(baseline)(errPts) + '" fill="' + color + '" opacity="0.08"/>';
 
-      // Error line (solid)
-      var errPoints = '';
-      for (var ei = 0; ei < buckets.length; ei++) {
-        var ex = PAD_L + (ei / xDenom) * chartW;
-        var ey = PAD_T + chartH - (buckets[ei].error / globalMax) * chartH;
-        errPoints += (ei > 0 ? ' ' : '') + ex.toFixed(1) + ',' + ey.toFixed(1);
-      }
-      svg += '<polyline points="' + errPoints + '" fill="none" stroke="' + color + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+      // Error line (smooth, solid, D3 monotone)
+      svg += '<path d="' + d3Line(errPts) + '" fill="none" stroke="' + color + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
 
-      // Warning line (dashed, lower opacity)
-      var warnPoints = '';
-      for (var wi = 0; wi < buckets.length; wi++) {
-        var wx = PAD_L + (wi / xDenom) * chartW;
-        var wy = PAD_T + chartH - (buckets[wi].warn / globalMax) * chartH;
-        warnPoints += (wi > 0 ? ' ' : '') + wx.toFixed(1) + ',' + wy.toFixed(1);
-      }
-      svg += '<polyline points="' + warnPoints + '" fill="none" stroke="' + color + '" stroke-width="1.5" stroke-dasharray="4,3" stroke-linejoin="round" stroke-linecap="round" opacity="0.55"/>';
+      // Warning line (smooth, dashed, D3 monotone)
+      svg += '<path d="' + d3Line(warnPts) + '" fill="none" stroke="' + color + '" stroke-width="1.5" stroke-dasharray="4,3" stroke-linejoin="round" stroke-linecap="round" opacity="0.55"/>';
     }
 
     // ── Invisible hover overlay ──
@@ -351,6 +354,7 @@ var Health = (function() {
     if (!chartEl) return;
     var rect = chartEl.getBoundingClientRect();
     var mx = e.clientX - rect.left - PAD_L;
+    var my = e.clientY - rect.top - PAD_T;
 
     var ratio = mx / chartW;
     var bucketIdx = Math.round(ratio * (data.bucketCount - 1));
@@ -366,28 +370,35 @@ var Health = (function() {
       ch.setAttribute('visibility', 'visible');
     }
 
-    // Build tooltip content
-    var ts = data.rangeStart + bucketIdx * data.bucketMs;
-    var d = new Date(ts);
-    var timeStr = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-
-    var html = '<div class="health-tooltip-time">' + timeStr + '</div>';
-    var hasContent = false;
+    // Find nearest source line to cursor Y position
+    var bestEntry = null;
+    var bestDist = Infinity;
     for (var si = 0; si < data.sourceEntries.length; si++) {
       var entry = data.sourceEntries[si];
       var b = entry._buckets[bucketIdx];
       if (b.error === 0 && b.warn === 0) continue;
-      hasContent = true;
-      var color = Utils.sourceColor(entry.source);
-      html += '<div class="health-tooltip-row">' +
-        '<span class="health-tooltip-dot" style="background:' + color + '"></span>' +
-        '<span style="color:' + color + ';min-width:70px">' + Utils.escapeHtml(entry.source) + '</span>' +
-        '<span style="color:var(--level-error)">E:' + b.error + '</span>' +
-        '<span style="color:var(--level-warn)">W:' + b.warn + '</span>' +
-        '</div>';
+      var errY = chartH - (b.error / data.globalMax) * chartH;
+      var warnY = chartH - (b.warn / data.globalMax) * chartH;
+      var dist = Math.min(Math.abs(my - errY), Math.abs(my - warnY));
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestEntry = entry;
+      }
     }
 
-    if (hasContent) {
+    if (bestEntry && bestDist < 50) {
+      var ts = data.rangeStart + bucketIdx * data.bucketMs;
+      var d = new Date(ts);
+      var timeStr = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+      var bk = bestEntry._buckets[bucketIdx];
+      var color = Utils.sourceColor(bestEntry.source);
+      var html = '<div class="health-tooltip-time">' + timeStr + '</div>' +
+        '<div class="health-tooltip-row">' +
+          '<span class="health-tooltip-dot" style="background:' + color + '"></span>' +
+          '<span style="color:' + color + '">' + Utils.escapeHtml(bestEntry.source) + '</span>' +
+          '<span style="color:var(--level-error)">E:' + bk.error + '</span>' +
+          '<span style="color:var(--level-warn)">W:' + bk.warn + '</span>' +
+        '</div>';
       showTooltip(html, e.clientX - rect.left, e.clientY - rect.top);
     } else {
       hideTooltip();
