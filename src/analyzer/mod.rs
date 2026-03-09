@@ -14,7 +14,7 @@ use mongodb::Database;
 use crate::api::websocket;
 use crate::collector::WsClients;
 use crate::db::queries;
-use crate::models::{AnalyticsSnapshot, DashboardState, WsMessage, SharedPerfMetrics, SuppressedPattern};
+use crate::models::{AnalyticsSnapshot, DashboardState, WsMessage, SharedPerfMetrics, SuppressedPattern, extract_suppressed_sources};
 
 /// Background analytics worker
 pub async fn run_analyzer(
@@ -58,10 +58,15 @@ pub async fn run_analyzer(
 
         // Load suppressed patterns once per cycle for efficient DB-level filtering
         let suppressed = queries::get_suppressed_patterns(&db).await.unwrap_or_default();
+        let suppressed_sources = extract_suppressed_sources(&suppressed);
 
         let mut snapshots = Vec::new();
 
         for source in &sources {
+            // Skip sources that have been suppressed entirely
+            if suppressed_sources.contains(source) {
+                continue;
+            }
             let compute_start = std::time::Instant::now();
             match compute_analytics(&db, source, window_start, now, &suppressed).await {
                 Ok(snapshot) => {

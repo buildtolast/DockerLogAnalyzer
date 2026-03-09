@@ -97,37 +97,16 @@ var Analytics = (function() {
     var suppressed = State.state.suppressed;
     for (var s = 0; s < suppressed.length; s++) {
       var sup = suppressed[s];
-      var supTitle = sup.title;
       var supKey = sup.key || '';
 
-      // PAT| pattern-based match (from search tab suppress button)
-      // These have a .pattern field with the normalized pattern text
-      if (sup.pattern && patText === sup.pattern) {
-        return true;
-      }
-
-      // Key-based match: "RE|source|first40chars" — extract the pattern portion
-      if (supKey.indexOf('RE|') === 0) {
-        var keyParts = supKey.split('|');
-        if (keyParts.length >= 3) {
-          var keyPattern = keyParts.slice(2).join('|'); // rejoin in case pattern itself contains |
-          if (keyPattern && patText.indexOf(keyPattern) >= 0) {
+      // PAT|source|pattern key-based match — extract the pattern portion
+      if (supKey.indexOf('PAT|') === 0) {
+        var parts = supKey.split('|');
+        if (parts.length >= 3) {
+          var keyPattern = parts.slice(2).join('|'); // rejoin in case pattern contains |
+          if (keyPattern && patText === keyPattern) {
             return true;
           }
-        }
-      }
-      // Title-based match: "Repeated error: <msg>" against pattern text
-      if (supTitle.indexOf('Repeated error: ') === 0) {
-        var supMsg = supTitle.substring(16);
-        if (patText.indexOf(supMsg.substring(0, Math.min(supMsg.length, 40))) >= 0) {
-          return true;
-        }
-      }
-      // Warning cluster match
-      if (supTitle.indexOf('Warning cluster: ') === 0) {
-        var warnMsg = supTitle.substring(17);
-        if (patText.indexOf(warnMsg.substring(0, Math.min(warnMsg.length, 40))) >= 0) {
-          return true;
         }
       }
     }

@@ -13,7 +13,7 @@ use mongodb::Database;
 use crate::api::websocket;
 use crate::collector::parser;
 use crate::collector::{WsClients, SharedContainerFilter, passes_filter, ingest_entries};
-use crate::models::{LogEntry, WsMessage, DashboardState, ContainerHealth, SharedPerfMetrics};
+use crate::models::{LogEntry, WsMessage, DashboardState, ContainerHealth, SharedPerfMetrics, SharedSuppressedSources};
 
 /// Tracks active per-container log streaming tasks
 struct ContainerTracker {
@@ -138,6 +138,7 @@ pub async fn run_docker_collector(
     label_filter: Option<String>,
     docker_host: Option<String>,
     perf: SharedPerfMetrics,
+    suppressed_sources: SharedSuppressedSources,
 ) {
     // 1. Try connecting to Docker daemon
     let docker = match connect_docker(docker_host.as_deref()) {
@@ -233,6 +234,7 @@ pub async fn run_docker_collector(
                 ws_clients.clone(),
                 state.clone(),
                 perf.clone(),
+                suppressed_sources.clone(),
             ));
 
             tracker.active.insert(id.clone(), (name.clone(), handle));
@@ -304,6 +306,7 @@ async fn stream_container_logs(
     ws_clients: WsClients,
     state: Arc<RwLock<DashboardState>>,
     perf: SharedPerfMetrics,
+    suppressed_sources: SharedSuppressedSources,
 ) {
     let short_id = &container_id[..12.min(container_id.len())];
     let file_path = format!("docker://{}", container_name);
@@ -369,7 +372,7 @@ async fn stream_container_logs(
                         // Flush if batch is large enough
                         if batch.len() >= 50 {
                             let entries: Vec<LogEntry> = batch.drain(..).collect();
-                            ingest_entries(entries, &db, &ws_clients, &state, &perf).await;
+                            ingest_entries(entries, &db, &ws_clients, &state, &perf, &suppressed_sources).await;
                             last_flush = tokio::time::Instant::now();
                         }
                     }
@@ -391,7 +394,7 @@ async fn stream_container_logs(
                 }
                 if !batch.is_empty() {
                     let entries: Vec<LogEntry> = batch.drain(..).collect();
-                    ingest_entries(entries, &db, &ws_clients, &state, &perf).await;
+                    ingest_entries(entries, &db, &ws_clients, &state, &perf, &suppressed_sources).await;
                     last_flush = tokio::time::Instant::now();
                 }
             }
@@ -405,7 +408,7 @@ async fn stream_container_logs(
     }
     if !batch.is_empty() {
         let entries: Vec<LogEntry> = batch.drain(..).collect();
-        ingest_entries(entries, &db, &ws_clients, &state, &perf).await;
+        ingest_entries(entries, &db, &ws_clients, &state, &perf, &suppressed_sources).await;
     }
 
     info!("Stopped streaming from container: {} ({})", container_name, short_id);

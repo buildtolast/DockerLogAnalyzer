@@ -13,6 +13,7 @@ use docker_log_analyzer::frontend;
 use docker_log_analyzer::models::DashboardState;
 use docker_log_analyzer::models::SharedPerfMetrics;
 use docker_log_analyzer::models::{SharedApiUsage, ApiUsageTracker};
+use docker_log_analyzer::models::{SharedSuppressedSources, extract_suppressed_sources};
 
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
@@ -65,6 +66,16 @@ async fn main() -> std::io::Result<()> {
         }
     }
 
+    // Initialize suppressed sources from MongoDB (for source-level ingestion filtering)
+    let suppressed_sources: SharedSuppressedSources = {
+        let patterns = db::queries::get_suppressed_patterns(&database).await.unwrap_or_default();
+        let sources = extract_suppressed_sources(&patterns);
+        if !sources.is_empty() {
+            info!("Loaded {} suppressed sources: {:?}", sources.len(), sources);
+        }
+        Arc::new(RwLock::new(sources))
+    };
+
     // Spawn background workers
     // 1. Log collector
     let collector_db = database.clone();
@@ -73,6 +84,7 @@ async fn main() -> std::io::Result<()> {
     let collector_filter = container_filter.clone();
     let collector_log_dir = config.log_dir.clone();
     let collector_perf = perf_metrics.clone();
+    let collector_suppressed = suppressed_sources.clone();
     tokio::spawn(async move {
         collector::run_collector(
             collector_log_dir,
@@ -81,6 +93,7 @@ async fn main() -> std::io::Result<()> {
             collector_state,
             collector_filter,
             collector_perf,
+            collector_suppressed,
         ).await;
     });
 
@@ -92,6 +105,7 @@ async fn main() -> std::io::Result<()> {
     let docker_label = config.docker_label_filter.clone();
     let docker_host = config.docker_host.clone();
     let docker_perf = perf_metrics.clone();
+    let docker_suppressed = suppressed_sources.clone();
     tokio::spawn(async move {
         collector::docker::run_docker_collector(
             docker_db,
@@ -101,6 +115,7 @@ async fn main() -> std::io::Result<()> {
             docker_label,
             docker_host,
             docker_perf,
+            docker_suppressed,
         ).await;
     });
 
@@ -178,6 +193,7 @@ async fn main() -> std::io::Result<()> {
     let start_data = web::Data::new(start_time);
     let perf_data = web::Data::new(perf_metrics.clone());
     let api_usage_data = web::Data::new(api_usage.clone());
+    let suppressed_sources_data = web::Data::new(suppressed_sources.clone());
 
     HttpServer::new(move || {
         let cors = Cors::default()
@@ -197,6 +213,7 @@ async fn main() -> std::io::Result<()> {
             .app_data(start_data.clone())
             .app_data(perf_data.clone())
             .app_data(api_usage_data.clone())
+            .app_data(suppressed_sources_data.clone())
             .service(
                 web::scope("/api")
                     .route("/logs", web::get().to(api::routes::search_logs))

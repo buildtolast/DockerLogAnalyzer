@@ -13,7 +13,7 @@ use mongodb::Database;
 
 use crate::api::websocket;
 use crate::db::queries;
-use crate::models::{LogEntry, WsMessage, DashboardState, SharedPerfMetrics};
+use crate::models::{LogEntry, WsMessage, DashboardState, SharedPerfMetrics, SharedSuppressedSources};
 
 pub type WsClients = Arc<RwLock<Vec<tokio::sync::mpsc::UnboundedSender<String>>>>;
 pub type SharedContainerFilter = Arc<RwLock<HashSet<String>>>;
@@ -45,14 +45,32 @@ pub fn passes_filter(source: &str, filter: &HashSet<String>) -> bool {
     filter.contains(source)
 }
 
-/// Shared ingestion: insert entries to MongoDB, update dashboard state, broadcast via WebSocket
+/// Shared ingestion: insert entries to MongoDB, update dashboard state, broadcast via WebSocket.
+/// Entries from suppressed sources are silently dropped before insertion.
 pub async fn ingest_entries(
     entries: Vec<LogEntry>,
     db: &Database,
     ws_clients: &WsClients,
     state: &Arc<RwLock<DashboardState>>,
     perf: &SharedPerfMetrics,
+    suppressed_sources: &SharedSuppressedSources,
 ) {
+    if entries.is_empty() {
+        return;
+    }
+
+    // Filter out entries from suppressed sources
+    let entries: Vec<LogEntry> = {
+        let suppressed = suppressed_sources.read().await;
+        if suppressed.is_empty() {
+            entries
+        } else {
+            entries.into_iter()
+                .filter(|e| !suppressed.contains(&e.source))
+                .collect()
+        }
+    };
+
     if entries.is_empty() {
         return;
     }
@@ -122,6 +140,7 @@ pub async fn run_collector(
     state: Arc<RwLock<DashboardState>>,
     container_filter: SharedContainerFilter,
     perf: SharedPerfMetrics,
+    suppressed_sources: SharedSuppressedSources,
 ) {
     let log_path = PathBuf::from(&log_dir);
     let mut tracker = FileTracker::new();
@@ -213,7 +232,7 @@ pub async fn run_collector(
         }
 
         if !all_new_entries.is_empty() {
-            ingest_entries(all_new_entries, &db, &ws_clients, &state, &perf).await;
+            ingest_entries(all_new_entries, &db, &ws_clients, &state, &perf, &suppressed_sources).await;
         }
 
         {

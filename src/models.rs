@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
@@ -430,6 +430,28 @@ pub struct ContainerFilterRequest {
 // ─── Performance Metrics ─────────────────────────────────────
 
 pub type SharedPerfMetrics = Arc<RwLock<PerformanceMetrics>>;
+
+/// Shared set of source names whose logs should be excluded from ingestion.
+/// Sources are added when source-level suppressions (ANOM|, HERR|, EERR|, WARN|) exist.
+pub type SharedSuppressedSources = Arc<RwLock<HashSet<String>>>;
+
+/// Extract source names from source-level suppression keys.
+/// Source-level keys: ANOM|source, HERR|source, EERR|source, WARN|source
+pub fn extract_suppressed_sources(patterns: &[SuppressedPattern]) -> HashSet<String> {
+    let mut sources = HashSet::new();
+    let prefixes = ["ANOM|", "HERR|", "EERR|", "WARN|"];
+    for p in patterns {
+        for prefix in &prefixes {
+            if p.key.starts_with(prefix) {
+                let source = &p.key[prefix.len()..];
+                if !source.is_empty() {
+                    sources.insert(source.to_string());
+                }
+            }
+        }
+    }
+    sources
+}
 
 /// A single timing measurement
 #[derive(Debug, Clone, Serialize, Deserialize)]

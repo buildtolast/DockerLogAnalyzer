@@ -64,10 +64,12 @@ pub async fn get_top_patterns(
     let mut match_filter = doc! {
         "source": source,
         "level": { "$in": ["ERROR", "FATAL"] },
-        "normalized_pattern": { "$exists": true },
     };
-    if !suppressed_patterns.is_empty() {
-        match_filter.insert("normalized_pattern", doc! { "$nin": suppressed_patterns });
+    // Combine $exists and $nin into a single operator document to avoid key overwrite
+    if suppressed_patterns.is_empty() {
+        match_filter.insert("normalized_pattern", doc! { "$exists": true });
+    } else {
+        match_filter.insert("normalized_pattern", doc! { "$exists": true, "$nin": suppressed_patterns });
     }
 
     // Aggregate across ERROR/FATAL logs for this source using

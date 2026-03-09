@@ -10,7 +10,7 @@ use crate::config::AppConfig;
 use crate::db::queries;
 use crate::error::DlaError;
 use crate::models::*;
-use crate::models::{SharedPerfMetrics, SharedApiUsage};
+use crate::models::{SharedPerfMetrics, SharedApiUsage, SharedSuppressedSources, extract_suppressed_sources};
 
 /// GET /api/logs — Search logs with filters and pagination
 pub async fn search_logs(
@@ -166,10 +166,19 @@ pub async fn get_suppressions(
     Ok(HttpResponse::Ok().json(suppressed))
 }
 
+/// Rebuild the shared suppressed-sources set from MongoDB after a suppression change.
+async fn refresh_suppressed_sources(db: &mongodb::Database, ss: &SharedSuppressedSources) {
+    let patterns = queries::get_suppressed_patterns(db).await.unwrap_or_default();
+    let sources = extract_suppressed_sources(&patterns);
+    let mut guard = ss.write().await;
+    *guard = sources;
+}
+
 /// POST /api/suppressions — Add a suppressed pattern
 pub async fn add_suppression(
     db: web::Data<mongodb::Database>,
     body: web::Json<SuppressRequest>,
+    suppressed_sources: web::Data<SharedSuppressedSources>,
 ) -> Result<HttpResponse, DlaError> {
     let pattern = SuppressedPattern {
         id: None,
@@ -179,6 +188,7 @@ pub async fn add_suppression(
         suppressed_at: Utc::now(),
     };
     queries::add_suppressed_pattern(&db, &pattern).await?;
+    refresh_suppressed_sources(&db, &suppressed_sources).await;
     Ok(HttpResponse::Ok().json(serde_json::json!({"ok": true})))
 }
 
@@ -186,16 +196,20 @@ pub async fn add_suppression(
 pub async fn remove_suppression(
     db: web::Data<mongodb::Database>,
     body: web::Json<UnsuppressRequest>,
+    suppressed_sources: web::Data<SharedSuppressedSources>,
 ) -> Result<HttpResponse, DlaError> {
     let removed = queries::remove_suppressed_pattern(&db, &body.key).await?;
+    refresh_suppressed_sources(&db, &suppressed_sources).await;
     Ok(HttpResponse::Ok().json(serde_json::json!({"ok": true, "removed": removed})))
 }
 
 /// DELETE /api/suppressions — Clear all suppressed patterns
 pub async fn clear_suppressions(
     db: web::Data<mongodb::Database>,
+    suppressed_sources: web::Data<SharedSuppressedSources>,
 ) -> Result<HttpResponse, DlaError> {
     let count = queries::clear_suppressed_patterns(&db).await?;
+    refresh_suppressed_sources(&db, &suppressed_sources).await;
     Ok(HttpResponse::Ok().json(serde_json::json!({"ok": true, "cleared": count})))
 }
 
