@@ -50,23 +50,30 @@ pub fn normalize_message(msg: &str) -> String {
 
 /// Get top repeated patterns from log entries across all time for a source.
 /// Uses MongoDB aggregation on pre-computed `normalized_pattern` field.
-/// Falls back to in-memory grouping for entries without the field.
+/// Excludes patterns whose normalized text matches any suppressed key.
 pub async fn get_top_patterns(
     db: &Database,
     source: &str,
     _from: DateTime<Utc>,
     _to: DateTime<Utc>,
+    suppressed_patterns: &[String],
 ) -> Result<Vec<PatternGroup>, crate::error::DlaError> {
     let collection = db.collection::<mongodb::bson::Document>("log_entries");
+
+    // Build match filter — exclude suppressed normalized patterns at the DB level
+    let mut match_filter = doc! {
+        "source": source,
+        "level": { "$in": ["ERROR", "FATAL"] },
+        "normalized_pattern": { "$exists": true },
+    };
+    if !suppressed_patterns.is_empty() {
+        match_filter.insert("normalized_pattern", doc! { "$nin": suppressed_patterns });
+    }
 
     // Aggregate across ERROR/FATAL logs for this source using
     // the pre-computed normalized_pattern field (stored at ingestion)
     let pipeline = vec![
-        doc! { "$match": {
-            "source": source,
-            "level": { "$in": ["ERROR", "FATAL"] },
-            "normalized_pattern": { "$exists": true },
-        }},
+        doc! { "$match": match_filter },
         doc! { "$group": {
             "_id": "$normalized_pattern",
             "count": { "$sum": 1 },

@@ -14,7 +14,7 @@ use mongodb::Database;
 use crate::api::websocket;
 use crate::collector::WsClients;
 use crate::db::queries;
-use crate::models::{AnalyticsSnapshot, DashboardState, WsMessage, SharedPerfMetrics};
+use crate::models::{AnalyticsSnapshot, DashboardState, WsMessage, SharedPerfMetrics, SuppressedPattern};
 
 /// Background analytics worker
 pub async fn run_analyzer(
@@ -56,11 +56,14 @@ pub async fn run_analyzer(
             continue;
         }
 
+        // Load suppressed patterns once per cycle for efficient DB-level filtering
+        let suppressed = queries::get_suppressed_patterns(&db).await.unwrap_or_default();
+
         let mut snapshots = Vec::new();
 
         for source in &sources {
             let compute_start = std::time::Instant::now();
-            match compute_analytics(&db, source, window_start, now).await {
+            match compute_analytics(&db, source, window_start, now, &suppressed).await {
                 Ok(snapshot) => {
                     {
                         let mut pm = perf.write().await;
@@ -131,6 +134,7 @@ async fn compute_analytics(
     source: &str,
     window_start: chrono::DateTime<Utc>,
     window_end: chrono::DateTime<Utc>,
+    suppressed: &[SuppressedPattern],
 ) -> Result<AnalyticsSnapshot, crate::error::DlaError> {
     let collection = db.collection::<mongodb::bson::Document>("log_entries");
 
@@ -176,8 +180,24 @@ async fn compute_analytics(
     let error_rate = error_count as f64 / window_secs;
     let log_rate = total_count as f64 / window_secs;
 
-    // Get top patterns
-    let top_patterns = patterns::get_top_patterns(db, source, window_start, window_end).await
+    // Extract suppressed normalized patterns relevant to this source
+    // Keys are formatted as "PAT|{source}|{pattern}" — extract the pattern part
+    let suppressed_normalized: Vec<String> = suppressed.iter()
+        .filter_map(|s| {
+            let prefix_all = "PAT||";       // Source-less pattern suppression
+            let prefix_src = format!("PAT|{}|", source);
+            if s.key.starts_with(&prefix_src) {
+                Some(s.key[prefix_src.len()..].to_string())
+            } else if s.key.starts_with(prefix_all) {
+                Some(s.key[prefix_all.len()..].to_string())
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    // Get top patterns (excluding suppressed ones at the DB level)
+    let top_patterns = patterns::get_top_patterns(db, source, window_start, window_end, &suppressed_normalized).await
         .unwrap_or_default();
 
     // Check for anomalies
