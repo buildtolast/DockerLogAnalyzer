@@ -73,7 +73,7 @@ async fn main() -> std::io::Result<()> {
         if !sources.is_empty() {
             info!("Loaded {} suppressed sources: {:?}", sources.len(), sources);
         }
-        Arc::new(RwLock::new(sources))
+        SharedSuppressedSources::new(sources)
     };
 
     // Spawn background workers

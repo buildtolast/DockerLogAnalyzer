@@ -433,7 +433,22 @@ pub type SharedPerfMetrics = Arc<RwLock<PerformanceMetrics>>;
 
 /// Shared set of source names whose logs should be excluded from ingestion.
 /// Sources are added when source-level suppressions (ANOM|, HERR|, EERR|, WARN|) exist.
-pub type SharedSuppressedSources = Arc<RwLock<HashSet<String>>>;
+/// Newtype wrapper (not a bare type alias) so actix-web can distinguish it from
+/// SharedContainerFilter, which is also `Arc<RwLock<HashSet<String>>>`.
+#[derive(Clone)]
+pub struct SharedSuppressedSources(pub Arc<RwLock<HashSet<String>>>);
+
+impl SharedSuppressedSources {
+    pub fn new(sources: HashSet<String>) -> Self {
+        Self(Arc::new(RwLock::new(sources)))
+    }
+    pub async fn read(&self) -> tokio::sync::RwLockReadGuard<'_, HashSet<String>> {
+        self.0.read().await
+    }
+    pub async fn write(&self) -> tokio::sync::RwLockWriteGuard<'_, HashSet<String>> {
+        self.0.write().await
+    }
+}
 
 /// Extract source names from source-level suppression keys.
 /// Source-level keys: ANOM|source, HERR|source, EERR|source, WARN|source
