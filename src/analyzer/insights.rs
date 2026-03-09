@@ -1,16 +1,47 @@
-use crate::models::{DashboardState, Insight};
+use crate::models::{DashboardState, Insight, SuppressedPattern};
+use std::collections::HashSet;
+
+/// Generate a stable suppression key for an insight.
+/// Pattern-based insights use the normalized pattern; others use a type+source key.
+pub fn insight_key(insight: &Insight) -> String {
+    // If the insight has a normalized pattern, use it (most stable)
+    if let Some(ref pat) = insight.pattern {
+        return format!("PAT|{}|{}", insight.source.as_deref().unwrap_or(""), pat);
+    }
+    // Source-based insights: type + source
+    let title = &insight.title;
+    if title.starts_with("Anomaly detected in ") {
+        return format!("ANOM|{}", insight.source.as_deref().unwrap_or(""));
+    }
+    if title.starts_with("High error rate in ") {
+        return format!("HERR|{}", insight.source.as_deref().unwrap_or(""));
+    }
+    if title.starts_with("Elevated errors in ") {
+        return format!("EERR|{}", insight.source.as_deref().unwrap_or(""));
+    }
+    if title.ends_with(" has many warnings") {
+        return format!("WARN|{}", insight.source.as_deref().unwrap_or(""));
+    }
+    if title == "Errors across multiple services" {
+        return "MULTI".to_string();
+    }
+    // Fallback: title itself
+    title.clone()
+}
 
 /// Generate proactive insights from current analytics state.
 /// Examines error rates, patterns, anomalies, and source health
 /// to surface actionable suggestions the user can explore.
-pub fn generate_insights(state: &DashboardState) -> Vec<Insight> {
+/// Filters out insights whose keys match any suppressed pattern.
+pub fn generate_insights(state: &DashboardState, suppressed: &[SuppressedPattern]) -> Vec<Insight> {
+    let suppressed_keys: HashSet<&str> = suppressed.iter().map(|s| s.key.as_str()).collect();
     let mut insights: Vec<Insight> = Vec::new();
 
     // Analyze each source's latest analytics
     for (source, snapshot) in &state.latest_analytics {
         // 1. Anomaly detection
         if snapshot.anomaly_detected {
-            insights.push(Insight {
+            let ins = Insight {
                 severity: "critical".to_string(),
                 title: format!("Anomaly detected in {}", source),
                 description: format!(
@@ -20,7 +51,11 @@ pub fn generate_insights(state: &DashboardState) -> Vec<Insight> {
                 source: Some(source.clone()),
                 suggested_query: None,
                 suggested_level: Some("ERROR".to_string()),
-            });
+                pattern: None,
+            };
+            if !suppressed_keys.contains(insight_key(&ins).as_str()) {
+                insights.push(ins);
+            }
         }
 
         // 2. High error rate (not flagged as anomaly but still notable)
@@ -32,7 +67,7 @@ pub fn generate_insights(state: &DashboardState) -> Vec<Insight> {
             };
 
             if error_pct > 20.0 {
-                insights.push(Insight {
+                let ins = Insight {
                     severity: "critical".to_string(),
                     title: format!("High error rate in {}", source),
                     description: format!(
@@ -42,9 +77,13 @@ pub fn generate_insights(state: &DashboardState) -> Vec<Insight> {
                     source: Some(source.clone()),
                     suggested_query: None,
                     suggested_level: Some("ERROR".to_string()),
-                });
+                    pattern: None,
+                };
+                if !suppressed_keys.contains(insight_key(&ins).as_str()) {
+                    insights.push(ins);
+                }
             } else if error_pct > 5.0 {
-                insights.push(Insight {
+                let ins = Insight {
                     severity: "warning".to_string(),
                     title: format!("Elevated errors in {}", source),
                     description: format!(
@@ -54,49 +93,60 @@ pub fn generate_insights(state: &DashboardState) -> Vec<Insight> {
                     source: Some(source.clone()),
                     suggested_query: None,
                     suggested_level: Some("ERROR".to_string()),
-                });
+                    pattern: None,
+                };
+                if !suppressed_keys.contains(insight_key(&ins).as_str()) {
+                    insights.push(ins);
+                }
             }
         }
 
         // 3. Top error patterns — surface the most repeated ones
-        for pattern in &snapshot.top_patterns {
-            if pattern.count >= 10 && (pattern.level == "ERROR" || pattern.level == "FATAL") {
-                // Extract a short keyword from the pattern for suggested search
-                let keyword = extract_keyword(&pattern.example);
-                insights.push(Insight {
-                    severity: if pattern.count >= 50 { "critical" } else { "warning" }.to_string(),
-                    title: format!("Repeated error: {}", truncate(&pattern.example, 50)),
+        for pat in &snapshot.top_patterns {
+            if pat.count >= 10 && (pat.level == "ERROR" || pat.level == "FATAL") {
+                let keyword = extract_keyword(&pat.example);
+                let ins = Insight {
+                    severity: if pat.count >= 50 { "critical" } else { "warning" }.to_string(),
+                    title: format!("Repeated error: {}", truncate(&pat.example, 50)),
                     description: format!(
                         "\"{}\" has occurred {} times in {} in the last hour.",
-                        truncate(&pattern.example, 80),
-                        pattern.count,
+                        truncate(&pat.example, 80),
+                        pat.count,
                         source
                     ),
                     source: Some(source.clone()),
                     suggested_query: keyword,
                     suggested_level: Some("ERROR".to_string()),
-                });
-            } else if pattern.count >= 20 && pattern.level == "WARN" {
-                let keyword = extract_keyword(&pattern.example);
-                insights.push(Insight {
+                    pattern: Some(pat.pattern.clone()),
+                };
+                if !suppressed_keys.contains(insight_key(&ins).as_str()) {
+                    insights.push(ins);
+                }
+            } else if pat.count >= 20 && pat.level == "WARN" {
+                let keyword = extract_keyword(&pat.example);
+                let ins = Insight {
                     severity: "info".to_string(),
-                    title: format!("Warning cluster: {}", truncate(&pattern.example, 50)),
+                    title: format!("Warning cluster: {}", truncate(&pat.example, 50)),
                     description: format!(
                         "\"{}\" appeared {} times in {} — may indicate a developing issue.",
-                        truncate(&pattern.example, 80),
-                        pattern.count,
+                        truncate(&pat.example, 80),
+                        pat.count,
                         source
                     ),
                     source: Some(source.clone()),
                     suggested_query: keyword,
                     suggested_level: Some("WARN".to_string()),
-                });
+                    pattern: Some(pat.pattern.clone()),
+                };
+                if !suppressed_keys.contains(insight_key(&ins).as_str()) {
+                    insights.push(ins);
+                }
             }
         }
 
         // 4. Warn-heavy source (lots of warnings, few errors — something is brewing)
         if snapshot.warn_count > 50 && snapshot.error_count < 5 {
-            insights.push(Insight {
+            let ins = Insight {
                 severity: "info".to_string(),
                 title: format!("{} has many warnings", source),
                 description: format!(
@@ -106,7 +156,11 @@ pub fn generate_insights(state: &DashboardState) -> Vec<Insight> {
                 source: Some(source.clone()),
                 suggested_query: None,
                 suggested_level: Some("WARN".to_string()),
-            });
+                pattern: None,
+            };
+            if !suppressed_keys.contains(insight_key(&ins).as_str()) {
+                insights.push(ins);
+            }
         }
     }
 
@@ -121,7 +175,7 @@ pub fn generate_insights(state: &DashboardState) -> Vec<Insight> {
             .map(|s| s.as_str())
             .collect::<Vec<&str>>()
             .join(", ");
-        insights.push(Insight {
+        let ins = Insight {
             severity: "critical".to_string(),
             title: "Errors across multiple services".to_string(),
             description: format!(
@@ -131,7 +185,11 @@ pub fn generate_insights(state: &DashboardState) -> Vec<Insight> {
             source: None,
             suggested_query: None,
             suggested_level: Some("ERROR".to_string()),
-        });
+            pattern: None,
+        };
+        if !suppressed_keys.contains(insight_key(&ins).as_str()) {
+            insights.push(ins);
+        }
     }
 
     // 6. If nothing notable, add a positive "all clear" insight
@@ -152,6 +210,7 @@ pub fn generate_insights(state: &DashboardState) -> Vec<Insight> {
             source: None,
             suggested_query: None,
             suggested_level: None,
+            pattern: None,
         });
     }
 
@@ -241,7 +300,7 @@ mod tests {
     #[test]
     fn test_empty_state() {
         let state = DashboardState::default();
-        let insights = generate_insights(&state);
+        let insights = generate_insights(&state, &[]);
         assert!(insights.is_empty());
     }
 
@@ -249,7 +308,7 @@ mod tests {
     fn test_healthy_state() {
         let mut state = DashboardState::default();
         state.latest_analytics.insert("web-api".into(), make_snapshot("web-api", 0, 100, false));
-        let insights = generate_insights(&state);
+        let insights = generate_insights(&state, &[]);
         assert_eq!(insights.len(), 1);
         assert_eq!(insights[0].severity, "info");
         assert!(insights[0].title.contains("healthy"));
@@ -259,7 +318,7 @@ mod tests {
     fn test_anomaly_detection() {
         let mut state = DashboardState::default();
         state.latest_analytics.insert("web-api".into(), make_snapshot("web-api", 50, 200, true));
-        let insights = generate_insights(&state);
+        let insights = generate_insights(&state, &[]);
         assert!(insights.iter().any(|i| i.severity == "critical" && i.title.contains("Anomaly")));
     }
 
@@ -267,7 +326,7 @@ mod tests {
     fn test_high_error_rate() {
         let mut state = DashboardState::default();
         state.latest_analytics.insert("web-api".into(), make_snapshot("web-api", 60, 200, false));
-        let insights = generate_insights(&state);
+        let insights = generate_insights(&state, &[]);
         assert!(insights.iter().any(|i| i.severity == "critical" && i.title.contains("High error")));
     }
 
@@ -276,7 +335,7 @@ mod tests {
         let mut state = DashboardState::default();
         state.latest_analytics.insert("web-api".into(), make_snapshot("web-api", 20, 200, false));
         state.latest_analytics.insert("auth-svc".into(), make_snapshot("auth-svc", 15, 100, false));
-        let insights = generate_insights(&state);
+        let insights = generate_insights(&state, &[]);
         assert!(insights.iter().any(|i| i.title.contains("multiple services")));
     }
 
@@ -291,8 +350,11 @@ mod tests {
             example: "Connection refused to 192.168.1.100:5432".into(),
         });
         state.latest_analytics.insert("web-api".into(), snapshot);
-        let insights = generate_insights(&state);
+        let insights = generate_insights(&state, &[]);
         assert!(insights.iter().any(|i| i.title.contains("Repeated error")));
+        // Should have the normalized pattern attached
+        let pat_insight = insights.iter().find(|i| i.title.contains("Repeated error")).unwrap();
+        assert_eq!(pat_insight.pattern.as_deref(), Some("Connection refused to <IP>"));
     }
 
     #[test]
@@ -300,7 +362,7 @@ mod tests {
         let mut state = DashboardState::default();
         state.latest_analytics.insert("svc-a".into(), make_snapshot("svc-a", 60, 200, false)); // critical
         state.latest_analytics.insert("svc-b".into(), make_snapshot("svc-b", 3, 100, false));  // mild
-        let insights = generate_insights(&state);
+        let insights = generate_insights(&state, &[]);
         if insights.len() >= 2 {
             assert_eq!(insights[0].severity, "critical");
         }
@@ -311,5 +373,45 @@ mod tests {
         assert_eq!(extract_keyword("Connection refused to database"), Some("Connection".into()));
         assert_eq!(extract_keyword("a b c"), None); // all too short
         assert_eq!(extract_keyword("the and for timeout"), Some("timeout".into()));
+    }
+
+    #[test]
+    fn test_suppression_filters_insight() {
+        let mut state = DashboardState::default();
+        state.latest_analytics.insert("web-api".into(), make_snapshot("web-api", 50, 200, true));
+        // Suppress the anomaly insight for web-api
+        let suppressed = vec![SuppressedPattern {
+            id: None,
+            key: "ANOM|web-api".to_string(),
+            title: "Anomaly detected in web-api".to_string(),
+            source: Some("web-api".to_string()),
+            suppressed_at: Utc::now(),
+        }];
+        let insights = generate_insights(&state, &suppressed);
+        assert!(!insights.iter().any(|i| i.title.contains("Anomaly")));
+    }
+
+    #[test]
+    fn test_suppression_pattern_key_stable() {
+        let mut state = DashboardState::default();
+        let mut snapshot = make_snapshot("web-api", 30, 200, false);
+        snapshot.top_patterns.push(PatternGroup {
+            pattern: "Connection refused to <IP>".into(),
+            count: 25,
+            level: "ERROR".into(),
+            example: "Connection refused to 192.168.1.100:5432".into(),
+        });
+        state.latest_analytics.insert("web-api".into(), snapshot);
+
+        // Suppress using the pattern key
+        let suppressed = vec![SuppressedPattern {
+            id: None,
+            key: "PAT|web-api|Connection refused to <IP>".to_string(),
+            title: "".to_string(),
+            source: Some("web-api".to_string()),
+            suppressed_at: Utc::now(),
+        }];
+        let insights = generate_insights(&state, &suppressed);
+        assert!(!insights.iter().any(|i| i.title.contains("Repeated error")));
     }
 }

@@ -21,10 +21,27 @@ var Insights = (function() {
     });
 
     // Also fetch on initial load after a short delay
-    setTimeout(fetch, 3000);
+    setTimeout(function() { fetchSuppressed(); fetch(); }, 3000);
 
     // Periodic refresh every 60s
     refreshTimer = setInterval(fetch, 60000);
+  }
+
+  // Load suppressed patterns from the server (MongoDB)
+  function fetchSuppressed() {
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', '/api/suppressions', true);
+    xhr.onload = function() {
+      if (this.status === 200) {
+        try {
+          var data = JSON.parse(this.responseText);
+          State.setSuppressed(data);
+        } catch (e) {
+          console.error('Suppressions parse error:', e);
+        }
+      }
+    };
+    xhr.send();
   }
 
   function fetch() {
@@ -44,59 +61,31 @@ var Insights = (function() {
     xhr.send();
   }
 
-  // Generate a stable, granular key for each insight.
-  // Each key uniquely identifies ONE specific pattern — no mixing.
-  // Keys are more stable than titles because they strip the truncated tail
-  // that the backend may regenerate with different example text.
+  // Generate a stable key for an insight — mirrors server-side insight_key()
   function insightKey(insight) {
+    // If the server sent a normalized pattern, use it (most stable)
+    if (insight.pattern) {
+      return 'PAT|' + (insight.source || '') + '|' + insight.pattern;
+    }
     var title = insight.title || '';
     var source = insight.source || '';
-
-    // Pattern-based insights: type + source + first 40 chars of pattern text
-    // This is granular (different errors = different keys) but stable
-    // (same error with slightly different trailing text = same key)
-    if (title.indexOf('Repeated error: ') === 0) {
-      return 'RE|' + source + '|' + title.substring(16, 56);
-    }
-    if (title.indexOf('Warning cluster: ') === 0) {
-      return 'WC|' + source + '|' + title.substring(17, 57);
-    }
-    // Source-based insights already have unique-per-source titles
-    // "High error rate in web-app" is always the same for web-app
-    // "Anomaly detected in api-server" is always the same for api-server
+    if (title.indexOf('Anomaly detected in ') === 0) return 'ANOM|' + source;
+    if (title.indexOf('High error rate in ') === 0) return 'HERR|' + source;
+    if (title.indexOf('Elevated errors in ') === 0) return 'EERR|' + source;
+    if (title.indexOf('Errors across multiple services') === 0) return 'MULTI';
+    if (title.indexOf(' has many warnings') > 0) return 'WARN|' + source;
     return title;
-  }
-
-  // Check if an insight is suppressed — uses key-based matching for stability
-  // while keeping exact title match for backward compat with old suppressed entries
-  function isSuppressed(insight) {
-    var suppressed = State.state.suppressed;
-    var key = insightKey(insight);
-    for (var i = 0; i < suppressed.length; i++) {
-      // Key match (stable, granular)
-      if (suppressed[i].key && suppressed[i].key === key) return true;
-      // Exact title match (backward compat for entries without key)
-      if (suppressed[i].title === insight.title) return true;
-    }
-    return false;
   }
 
   function render(insights) {
     if (!container) return;
 
     var suppressed = State.state.suppressed;
-    var activeInsights = [];
-
-    // Separate active vs suppressed insights
-    if (insights && insights.length > 0) {
-      for (var i = 0; i < insights.length; i++) {
-        if (!isSuppressed(insights[i])) {
-          activeInsights.push({ insight: insights[i], originalIndex: i });
-        }
-      }
-    }
-
     var totalSuppressed = suppressed.length;
+
+    // Insights from the server are already filtered (suppressed ones removed).
+    // The suppressed list is displayed separately for "restore" functionality.
+    var activeInsights = insights || [];
 
     if (activeInsights.length === 0 && totalSuppressed === 0) {
       container.style.display = 'none';
@@ -111,14 +100,13 @@ var Insights = (function() {
     if (activeInsights.length > 0) {
       html += '<div class="insights-grid">';
       for (var j = 0; j < activeInsights.length; j++) {
-        var ins = activeInsights[j].insight;
-        var idx = activeInsights[j].originalIndex;
+        var ins = activeInsights[j];
         var severityCls = 'insight-' + ins.severity;
         var icon = ins.severity === 'critical' ? '&#9888;'
                  : ins.severity === 'warning' ? '&#9888;'
                  : '&#10003;';
 
-        html += '<div class="insight-card ' + severityCls + '" onclick="Insights.explore(' + idx + ')">';
+        html += '<div class="insight-card ' + severityCls + '" onclick="Insights.explore(' + j + ')">';
         html += '<div class="insight-header">';
         html += '<span class="insight-icon">' + icon + '</span>';
         html += '<span class="insight-title">' + Utils.escapeHtml(ins.title) + '</span>';
@@ -128,11 +116,11 @@ var Insights = (function() {
 
         // "Summarize" button — triggers narrative summary for this insight
         if (ins.source) {
-          html += '<button class="insight-action-btn insight-action-summarize" onclick="event.stopPropagation();Insights.summarize(' + idx + ')">Summarize</button>';
+          html += '<button class="insight-action-btn insight-action-summarize" onclick="event.stopPropagation();Insights.summarize(' + j + ')">Summarize</button>';
         }
 
         // "Suppress" button (right-aligned via margin-left: auto in CSS)
-        html += '<button class="insight-action-btn insight-action-suppress" onclick="event.stopPropagation();Insights.suppress(' + idx + ')" title="Suppress this insight">Suppress</button>';
+        html += '<button class="insight-action-btn insight-action-suppress" onclick="event.stopPropagation();Insights.suppress(' + j + ')" title="Suppress this insight">Suppress</button>';
 
         html += '</div>';
         html += '</div>';
@@ -150,10 +138,6 @@ var Insights = (function() {
       html += '<span class="suppressed-toggle-icon' + (suppressedExpanded ? ' expanded' : '') + '">&#9656;</span>';
       html += 'Suppressed (' + groups.length + (groups.length !== totalSuppressed ? ' groups, ' + totalSuppressed + ' rules' : '') + ')';
       html += '</button>';
-      html += '<label class="suppress-persist-toggle" onclick="event.stopPropagation()" title="When enabled, suppressed patterns are remembered across application restarts">';
-      html += '<input type="checkbox" ' + (State.state.suppressPersist ? 'checked' : '') + ' onchange="Insights.togglePersist(this.checked)">';
-      html += '<span>Remember</span>';
-      html += '</label>';
       html += '</div>';
 
       if (suppressedExpanded) {
@@ -203,61 +187,79 @@ var Insights = (function() {
     container.innerHTML = html;
   }
 
-  // Suppress an insight by its index in lastInsights
+  // Suppress an insight by its index in lastInsights — calls server API
   function suppress(index) {
     if (index < 0 || index >= lastInsights.length) return;
     var ins = lastInsights[index];
     suppressInsight(ins);
   }
 
-  // Suppress an insight object — stores both title and stable key
+  // Suppress an insight object — saves to MongoDB via API
   function suppressInsight(insight) {
-    var suppressed = State.state.suppressed.slice(); // copy
     var key = insightKey(insight);
 
-    // Check if already suppressed (by key or title)
-    for (var i = 0; i < suppressed.length; i++) {
-      if ((suppressed[i].key && suppressed[i].key === key) || suppressed[i].title === insight.title) return;
-    }
-
-    suppressed.push({
-      title: insight.title,
-      key: key,
-      source: insight.source || '',
-      suppressed_at: new Date().toISOString(),
+    // Optimistic update: remove from local display immediately
+    lastInsights = lastInsights.filter(function(ins) {
+      return insightKey(ins) !== key;
     });
 
+    // Add to local suppressed list optimistically
+    var suppressed = State.state.suppressed.slice();
+    suppressed.push({
+      key: key,
+      title: insight.title,
+      source: insight.source || null,
+      suppressed_at: new Date().toISOString(),
+    });
     State.setSuppressed(suppressed);
+    render(lastInsights);
+
+    // Persist to server
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/suppressions', true);
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    xhr.onload = function() {
+      // Refresh from server to ensure consistency
+      fetchSuppressed();
+    };
+    xhr.send(JSON.stringify({
+      key: key,
+      title: insight.title,
+      source: insight.source || null,
+    }));
 
     // If suppressing the currently explored insight, clear explore filters
     if (exploredTitle && exploredTitle === insight.title) {
       exploredTitle = null;
       Search.clear();
     }
-    // render() will be called via the suppressedChanged event
   }
 
   // Suppress by exact title string (used from overlay and external callers)
-  // Tries to find the matching insight for key generation, falls back to title-only
   function suppressByTitle(title) {
-    // Try to find the insight object for key generation
+    // Try to find the matching insight for key generation
     for (var i = 0; i < lastInsights.length; i++) {
       if (lastInsights[i].title === title) {
         suppressInsight(lastInsights[i]);
         return;
       }
     }
-    // Fallback: suppress by title only (no insight object available)
+    // Fallback: suppress by title as key
+    var key = title;
     var suppressed = State.state.suppressed.slice();
-    for (var j = 0; j < suppressed.length; j++) {
-      if (suppressed[j].title === title) return;
-    }
     suppressed.push({
+      key: key,
       title: title,
-      key: title, // use title as key when no insight object
+      source: null,
       suppressed_at: new Date().toISOString(),
     });
     State.setSuppressed(suppressed);
+
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/suppressions', true);
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    xhr.onload = function() { fetchSuppressed(); };
+    xhr.send(JSON.stringify({ key: key, title: title, source: null }));
 
     if (exploredTitle && exploredTitle === title) {
       exploredTitle = null;
@@ -289,10 +291,10 @@ var Insights = (function() {
       } else {
         var type = 'other';
         var key = sup.key || '';
-        if (key.indexOf('PAT|') === 0 || sup.pattern) type = 'pattern';
-        else if (key.indexOf('RE|') === 0 || (sup.title && sup.title.indexOf('Repeated error: ') === 0)) type = 'error';
-        else if (key.indexOf('WC|') === 0 || (sup.title && sup.title.indexOf('Warning cluster: ') === 0)) type = 'warning';
-        else if (sup.title && (sup.title.indexOf('High error rate') === 0 || sup.title.indexOf('Anomaly detected') === 0)) type = 'source';
+        if (key.indexOf('PAT|') === 0) type = 'pattern';
+        else if (key.indexOf('ANOM|') === 0 || key.indexOf('HERR|') === 0 || key.indexOf('EERR|') === 0) type = 'error';
+        else if (key.indexOf('WARN|') === 0) type = 'warning';
+        else if (key === 'MULTI') type = 'source';
 
         groupMap[gk] = groups.length;
         groups.push({
@@ -312,23 +314,14 @@ var Insights = (function() {
 
   // Extract a grouping key — same pattern across different sources → same key
   function suppressedGroupKey(sup) {
-    // PAT| entries: group by the normalized .pattern field
-    if (sup.pattern) {
-      return 'P:' + sup.pattern;
-    }
     var key = sup.key || '';
-    // RE| entries: group by the pattern text portion (strip source)
-    if (key.indexOf('RE|') === 0) {
+    // PAT| entries: group by the pattern text portion (strip source)
+    if (key.indexOf('PAT|') === 0) {
       var parts = key.split('|');
-      return 'RE:' + (parts.length >= 3 ? parts.slice(2).join('|') : key);
+      return 'P:' + (parts.length >= 3 ? parts.slice(2).join('|') : key);
     }
-    // WC| entries: group by the pattern text portion (strip source)
-    if (key.indexOf('WC|') === 0) {
-      var parts2 = key.split('|');
-      return 'WC:' + (parts2.length >= 3 ? parts2.slice(2).join('|') : key);
-    }
-    // Everything else: group by title
-    return 'T:' + (sup.title || '');
+    // Everything else: group by key directly
+    return 'K:' + key;
   }
 
   // Clean display title — strip prefixes like "Pattern: ", "Repeated error: "
@@ -340,38 +333,42 @@ var Insights = (function() {
     return title;
   }
 
-  // Unsuppress by index in the suppressed list
-  function unsuppress(index) {
-    var suppressed = State.state.suppressed.slice();
-    if (index < 0 || index >= suppressed.length) return;
-
-    suppressed.splice(index, 1);
-    State.setSuppressed(suppressed);
-    // render() will be called via the suppressedChanged event
-  }
-
-  // Unsuppress an entire group (remove all items in the group)
+  // Unsuppress an entire group — calls server API for each item
   function unsuppressGroup(groupIndex) {
     if (groupIndex < 0 || groupIndex >= cachedGroups.length) return;
     var grp = cachedGroups[groupIndex];
-    var suppressed = State.state.suppressed.slice();
+    var suppressed = State.state.suppressed;
 
-    // Remove indices in reverse order to preserve earlier indices
-    var indices = grp.items.slice().sort(function(a, b) { return b - a; });
-    for (var i = 0; i < indices.length; i++) {
-      suppressed.splice(indices[i], 1);
+    // Collect keys to unsuppress
+    var keysToRemove = [];
+    for (var i = 0; i < grp.items.length; i++) {
+      var idx = grp.items[i];
+      if (idx < suppressed.length) {
+        keysToRemove.push(suppressed[idx].key);
+      }
     }
 
-    State.setSuppressed(suppressed);
+    // Optimistic update: remove from local list
+    var remaining = suppressed.filter(function(s) {
+      return keysToRemove.indexOf(s.key) < 0;
+    });
+    State.setSuppressed(remaining);
+
+    // Remove from server
+    for (var j = 0; j < keysToRemove.length; j++) {
+      var xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/unsuppress', true);
+      xhr.setRequestHeader('Content-Type', 'application/json');
+      xhr.send(JSON.stringify({ key: keysToRemove[j] }));
+    }
+
+    // Refresh insights (server will now return previously suppressed ones)
+    setTimeout(function() { fetchSuppressed(); fetch(); }, 300);
   }
 
   function toggleSuppressedList() {
     suppressedExpanded = !suppressedExpanded;
     render(lastInsights);
-  }
-
-  function togglePersist(checked) {
-    State.setSuppressPersist(checked);
   }
 
   function explore(index) {
@@ -558,15 +555,14 @@ var Insights = (function() {
   return {
     init: init,
     fetch: fetch,
+    fetchSuppressed: fetchSuppressed,
     explore: explore,
     summarize: summarize,
     suppress: suppress,
     suppressInsight: suppressInsight,
     suppressByTitle: suppressByTitle,
-    unsuppress: unsuppress,
     unsuppressGroup: unsuppressGroup,
     toggleSuppressedList: toggleSuppressedList,
-    togglePersist: togglePersist,
     showSummaryOverlay: showSummaryOverlay,
     clearExplore: clearExplore,
     closeOverlay: closeOverlay,

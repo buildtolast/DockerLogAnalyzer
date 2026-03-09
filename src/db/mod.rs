@@ -181,6 +181,15 @@ async fn ensure_indexes(db: &Database) -> Result<(), mongodb::error::Error> {
             .build()
     ).await?;
 
+    // ─── suppressed_patterns ────────────────────────────────────
+    let suppressed = db.collection::<mongodb::bson::Document>("suppressed_patterns");
+    suppressed.create_index(
+        IndexModel::builder()
+            .keys(doc! { "key": 1 })
+            .options(IndexOptions::builder().unique(true).build())
+            .build()
+    ).await?;
+
     info!("MongoDB indexes ensured");
     Ok(())
 }

@@ -5,7 +5,7 @@ use mongodb::Database;
 use mongodb::options::FindOptions;
 use crate::analyzer::patterns::normalize_message;
 use crate::error::DlaError;
-use crate::models::{LogEntry, AnalyticsSnapshot, LogSummary, SearchQuery, SearchResult, SourceInfo, LogLevel, DetectedQuery, QueryAnalytics, OperationCount, CollectionStats, PatternBreakdown, PatternSourceCount, PatternVariation, QueryShapeGroup, QueryShapeAnalytics, ExplainResult};
+use crate::models::{LogEntry, AnalyticsSnapshot, LogSummary, SearchQuery, SearchResult, SourceInfo, LogLevel, DetectedQuery, QueryAnalytics, OperationCount, CollectionStats, PatternBreakdown, PatternSourceCount, PatternVariation, QueryShapeGroup, QueryShapeAnalytics, ExplainResult, SuppressedPattern};
 
 /// Convert a LogEntry to a BSON Document with proper Date types
 fn log_entry_to_doc(entry: &LogEntry) -> Document {
@@ -896,4 +896,55 @@ pub async fn get_pattern_breakdown(
         by_source,
         by_variation,
     })
+}
+
+// ─── Suppressed Patterns ──────────────────────────────────────
+
+pub async fn get_suppressed_patterns(db: &Database) -> Result<Vec<SuppressedPattern>, DlaError> {
+    let collection = db.collection::<Document>("suppressed_patterns");
+    let mut cursor = collection.find(doc! {}).await?;
+    let mut results = Vec::new();
+    while let Some(d) = cursor.try_next().await? {
+        results.push(SuppressedPattern {
+            id: d.get_object_id("_id").ok().map(|oid| oid.to_owned()),
+            key: d.get_str("key").unwrap_or("").to_string(),
+            title: d.get_str("title").unwrap_or("").to_string(),
+            source: d.get_str("source").ok().map(|s| s.to_string()),
+            suppressed_at: d.get_datetime("suppressed_at")
+                .map(|dt| dt.to_chrono())
+                .unwrap_or_else(|_| Utc::now()),
+        });
+    }
+    Ok(results)
+}
+
+pub async fn add_suppressed_pattern(db: &Database, pattern: &SuppressedPattern) -> Result<(), DlaError> {
+    let collection = db.collection::<Document>("suppressed_patterns");
+    // Upsert by key to avoid duplicates
+    let filter = doc! { "key": &pattern.key };
+    let mut update_doc = doc! {
+        "key": &pattern.key,
+        "title": &pattern.title,
+        "suppressed_at": bson::DateTime::from_chrono(pattern.suppressed_at),
+    };
+    if let Some(ref source) = pattern.source {
+        update_doc.insert("source", source);
+    }
+    collection.update_one(
+        filter,
+        doc! { "$set": update_doc },
+    ).upsert(true).await?;
+    Ok(())
+}
+
+pub async fn remove_suppressed_pattern(db: &Database, key: &str) -> Result<bool, DlaError> {
+    let collection = db.collection::<Document>("suppressed_patterns");
+    let result = collection.delete_one(doc! { "key": key }).await?;
+    Ok(result.deleted_count > 0)
+}
+
+pub async fn clear_suppressed_patterns(db: &Database) -> Result<u64, DlaError> {
+    let collection = db.collection::<Document>("suppressed_patterns");
+    let result = collection.delete_many(doc! {}).await?;
+    Ok(result.deleted_count)
 }

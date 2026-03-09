@@ -142,18 +142,61 @@ pub async fn health_check(
 /// GET /api/insights — Proactive analysis of log patterns
 /// Returns actionable suggestions based on current analytics state
 pub async fn get_insights(
+    db: web::Data<mongodb::Database>,
     state: web::Data<Arc<RwLock<DashboardState>>>,
     perf: web::Data<SharedPerfMetrics>,
 ) -> Result<HttpResponse, DlaError> {
     let start = std::time::Instant::now();
+    let suppressed = queries::get_suppressed_patterns(&db).await.unwrap_or_default();
     let dashboard = state.read().await;
-    let insights = crate::analyzer::insights::generate_insights(&dashboard);
+    let insights = crate::analyzer::insights::generate_insights(&dashboard, &suppressed);
     {
         let mut pm = perf.write().await;
         pm.api_insights.record(start.elapsed().as_secs_f64() * 1000.0);
         pm.total_api_requests += 1;
     }
     Ok(HttpResponse::Ok().json(insights))
+}
+
+/// GET /api/suppressions — List all suppressed patterns
+pub async fn get_suppressions(
+    db: web::Data<mongodb::Database>,
+) -> Result<HttpResponse, DlaError> {
+    let suppressed = queries::get_suppressed_patterns(&db).await?;
+    Ok(HttpResponse::Ok().json(suppressed))
+}
+
+/// POST /api/suppressions — Add a suppressed pattern
+pub async fn add_suppression(
+    db: web::Data<mongodb::Database>,
+    body: web::Json<SuppressRequest>,
+) -> Result<HttpResponse, DlaError> {
+    let pattern = SuppressedPattern {
+        id: None,
+        key: body.key.clone(),
+        title: body.title.clone(),
+        source: body.source.clone(),
+        suppressed_at: Utc::now(),
+    };
+    queries::add_suppressed_pattern(&db, &pattern).await?;
+    Ok(HttpResponse::Ok().json(serde_json::json!({"ok": true})))
+}
+
+/// POST /api/unsuppress — Remove a suppressed pattern
+pub async fn remove_suppression(
+    db: web::Data<mongodb::Database>,
+    body: web::Json<UnsuppressRequest>,
+) -> Result<HttpResponse, DlaError> {
+    let removed = queries::remove_suppressed_pattern(&db, &body.key).await?;
+    Ok(HttpResponse::Ok().json(serde_json::json!({"ok": true, "removed": removed})))
+}
+
+/// DELETE /api/suppressions — Clear all suppressed patterns
+pub async fn clear_suppressions(
+    db: web::Data<mongodb::Database>,
+) -> Result<HttpResponse, DlaError> {
+    let count = queries::clear_suppressed_patterns(&db).await?;
+    Ok(HttpResponse::Ok().json(serde_json::json!({"ok": true, "cleared": count})))
 }
 
 /// GET /api/config — Safe config (no secrets)

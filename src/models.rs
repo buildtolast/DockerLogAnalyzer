@@ -257,6 +257,37 @@ pub struct Insight {
     pub suggested_query: Option<String>,
     /// Suggested level filter
     pub suggested_level: Option<String>,
+    /// Normalized pattern for stable suppression key (only for pattern-based insights)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<String>,
+}
+
+// ─── Suppressed Patterns (persisted to MongoDB) ─────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SuppressedPattern {
+    #[serde(rename = "_id", skip_serializing_if = "Option::is_none")]
+    pub id: Option<bson::oid::ObjectId>,
+    /// Stable key: normalized pattern or insight type identifier
+    pub key: String,
+    /// Display title for the UI
+    pub title: String,
+    /// Source this suppression applies to (None = all sources)
+    pub source: Option<String>,
+    /// When this was suppressed
+    pub suppressed_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SuppressRequest {
+    pub key: String,
+    pub title: String,
+    pub source: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct UnsuppressRequest {
+    pub key: String,
 }
 
 // ─── Container Health ────────────────────────────────────────
