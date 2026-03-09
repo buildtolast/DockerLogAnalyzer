@@ -341,3 +341,93 @@ async fn read_new_lines(
 
     Ok((entries, pos))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::{LogLevel, SharedSuppressedSources};
+
+    fn make_entry(source: &str) -> LogEntry {
+        LogEntry {
+            id: None,
+            timestamp: Utc::now(),
+            level: LogLevel::Error,
+            source: source.to_string(),
+            message: "test error".to_string(),
+            raw_line: "test error".to_string(),
+            file_path: format!("/logs/{}.log", source),
+            ingested_at: Utc::now(),
+            line_count: 1,
+        }
+    }
+
+    #[tokio::test]
+    async fn test_suppressed_sources_filter_entries() {
+        let suppressed = SharedSuppressedSources::new(
+            ["web-api".to_string(), "db-worker".to_string()].into_iter().collect()
+        );
+
+        let entries = vec![
+            make_entry("web-api"),       // should be filtered
+            make_entry("auth-service"),   // should pass
+            make_entry("db-worker"),      // should be filtered
+            make_entry("payment-svc"),    // should pass
+        ];
+
+        // Replicate the filtering logic from ingest_entries
+        let filtered: Vec<LogEntry> = {
+            let suppressed_set = suppressed.read().await;
+            entries.into_iter()
+                .filter(|e| !suppressed_set.contains(&e.source))
+                .collect()
+        };
+
+        assert_eq!(filtered.len(), 2);
+        assert_eq!(filtered[0].source, "auth-service");
+        assert_eq!(filtered[1].source, "payment-svc");
+    }
+
+    #[tokio::test]
+    async fn test_empty_suppressed_sources_passes_all() {
+        let suppressed = SharedSuppressedSources::new(HashSet::new());
+
+        let entries = vec![
+            make_entry("web-api"),
+            make_entry("auth-service"),
+        ];
+
+        let filtered: Vec<LogEntry> = {
+            let suppressed_set = suppressed.read().await;
+            if suppressed_set.is_empty() {
+                entries
+            } else {
+                entries.into_iter()
+                    .filter(|e| !suppressed_set.contains(&e.source))
+                    .collect()
+            }
+        };
+
+        assert_eq!(filtered.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_all_entries_suppressed_yields_empty() {
+        let suppressed = SharedSuppressedSources::new(
+            ["web-api".to_string()].into_iter().collect()
+        );
+
+        let entries = vec![
+            make_entry("web-api"),
+            make_entry("web-api"),
+        ];
+
+        let filtered: Vec<LogEntry> = {
+            let suppressed_set = suppressed.read().await;
+            entries.into_iter()
+                .filter(|e| !suppressed_set.contains(&e.source))
+                .collect()
+        };
+
+        assert!(filtered.is_empty());
+    }
+}

@@ -897,3 +897,111 @@ pub struct AiToggleRequest {
     /// Enable/disable smart model routing
     pub smart_mode: Option<bool>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_suppression(key: &str) -> SuppressedPattern {
+        SuppressedPattern {
+            id: None,
+            key: key.to_string(),
+            title: "test".to_string(),
+            source: None,
+            suppressed_at: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn test_extract_suppressed_sources_anom() {
+        let patterns = vec![make_suppression("ANOM|web-api")];
+        let sources = extract_suppressed_sources(&patterns);
+        assert!(sources.contains("web-api"));
+        assert_eq!(sources.len(), 1);
+    }
+
+    #[test]
+    fn test_extract_suppressed_sources_herr() {
+        let patterns = vec![make_suppression("HERR|payment-svc")];
+        let sources = extract_suppressed_sources(&patterns);
+        assert!(sources.contains("payment-svc"));
+    }
+
+    #[test]
+    fn test_extract_suppressed_sources_eerr() {
+        let patterns = vec![make_suppression("EERR|auth-service")];
+        let sources = extract_suppressed_sources(&patterns);
+        assert!(sources.contains("auth-service"));
+    }
+
+    #[test]
+    fn test_extract_suppressed_sources_warn() {
+        let patterns = vec![make_suppression("WARN|db-worker")];
+        let sources = extract_suppressed_sources(&patterns);
+        assert!(sources.contains("db-worker"));
+    }
+
+    #[test]
+    fn test_extract_suppressed_sources_ignores_pat_keys() {
+        // Pattern-level keys should NOT trigger source-level suppression
+        let patterns = vec![make_suppression("PAT|web-api|Connection refused to <IP>")];
+        let sources = extract_suppressed_sources(&patterns);
+        assert!(sources.is_empty(), "PAT keys should not suppress entire source");
+    }
+
+    #[test]
+    fn test_extract_suppressed_sources_ignores_multi() {
+        let patterns = vec![make_suppression("MULTI")];
+        let sources = extract_suppressed_sources(&patterns);
+        assert!(sources.is_empty(), "MULTI key has no source");
+    }
+
+    #[test]
+    fn test_extract_suppressed_sources_deduplicates() {
+        // Multiple keys for the same source should yield one entry
+        let patterns = vec![
+            make_suppression("ANOM|web-api"),
+            make_suppression("HERR|web-api"),
+            make_suppression("WARN|web-api"),
+        ];
+        let sources = extract_suppressed_sources(&patterns);
+        assert_eq!(sources.len(), 1);
+        assert!(sources.contains("web-api"));
+    }
+
+    #[test]
+    fn test_extract_suppressed_sources_multiple_sources() {
+        let patterns = vec![
+            make_suppression("ANOM|web-api"),
+            make_suppression("HERR|payment-svc"),
+            make_suppression("PAT|auth|some pattern"),  // should be ignored
+        ];
+        let sources = extract_suppressed_sources(&patterns);
+        assert_eq!(sources.len(), 2);
+        assert!(sources.contains("web-api"));
+        assert!(sources.contains("payment-svc"));
+        assert!(!sources.contains("auth"), "PAT key should not suppress source");
+    }
+
+    #[test]
+    fn test_extract_suppressed_sources_empty_source_ignored() {
+        // Edge case: "ANOM|" with empty source should be ignored
+        let patterns = vec![make_suppression("ANOM|")];
+        let sources = extract_suppressed_sources(&patterns);
+        assert!(sources.is_empty(), "Empty source should be ignored");
+    }
+
+    #[test]
+    fn test_shared_suppressed_sources_filtering() {
+        // Simulate the filtering logic used in ingest_entries
+        let suppressed: HashSet<String> = ["web-api".to_string(), "db-worker".to_string()]
+            .into_iter().collect();
+
+        let sources = vec!["web-api", "auth-service", "db-worker", "payment-svc"];
+        let allowed: Vec<&str> = sources.into_iter()
+            .filter(|s| !suppressed.contains(*s))
+            .collect();
+
+        assert_eq!(allowed, vec!["auth-service", "payment-svc"]);
+    }
+}
