@@ -21,7 +21,7 @@
   /* Log Levels */
   --level-error: #f85149;
   --level-error-bg: #3d1114;
-  --level-warn: #d29922;
+  --level-warn: #f59e0b;
   --level-warn-bg: #3d2e00;
   --level-info: #58a6ff;
   --level-info-bg: #12283a;
@@ -93,7 +93,7 @@
 
   --level-error: #f44747;
   --level-error-bg: #3e1010;
-  --level-warn: #cca700;
+  --level-warn: #f59e0b;
   --level-warn-bg: #3d3000;
   --level-info: #4fc1ff;
   --level-info-bg: #0e3050;
@@ -138,7 +138,7 @@
 
   --level-error: #ff3333;
   --level-error-bg: #4d0000;
-  --level-warn: #ffcc00;
+  --level-warn: #fb923c;
   --level-warn-bg: #4d3d00;
   --level-info: #33ccff;
   --level-info-bg: #003d4d;

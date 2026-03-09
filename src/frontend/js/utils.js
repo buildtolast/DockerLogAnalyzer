@@ -21,13 +21,29 @@ var Utils = (function() {
   ];
 
   var sourceColorMap = {};
+  var userColors = JSON.parse(localStorage.getItem('dla_source_colors') || '{}');
 
   function sourceColor(source) {
+    if (userColors[source]) return userColors[source];
     if (!sourceColorMap[source]) {
       var idx = Object.keys(sourceColorMap).length % SOURCE_COLORS.length;
       sourceColorMap[source] = SOURCE_COLORS[idx];
     }
     return sourceColorMap[source];
+  }
+
+  function setSourceColor(source, hex) {
+    userColors[source] = hex;
+    localStorage.setItem('dla_source_colors', JSON.stringify(userColors));
+  }
+
+  function resetSourceColor(source) {
+    delete userColors[source];
+    localStorage.setItem('dla_source_colors', JSON.stringify(userColors));
+  }
+
+  function getSourceColors() {
+    return SOURCE_COLORS;
   }
 
   function levelClass(level) {
@@ -124,6 +140,9 @@ var Utils = (function() {
 
   return {
     sourceColor: sourceColor,
+    setSourceColor: setSourceColor,
+    resetSourceColor: resetSourceColor,
+    getSourceColors: getSourceColors,
     levelClass: levelClass,
     formatTimestamp: formatTimestamp,
     formatTimestampFull: formatTimestampFull,

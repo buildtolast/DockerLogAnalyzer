@@ -8,6 +8,8 @@ var Health = (function() {
   var selectedSource = null;
   var sliderTimer = null;
   var cachedRenderData = null;
+  var showErrors = true;
+  var showWarnings = true;
 
   // Chart padding
   var PAD_L = 52, PAD_R = 16, PAD_T = 14, PAD_B = 26;
@@ -164,8 +166,8 @@ var Health = (function() {
       var buckets = bucketize(sourceEntries[si].snapshots, rangeStart, bucketMs, bucketCount);
       sourceEntries[si]._buckets = buckets;
       for (var bi = 0; bi < buckets.length; bi++) {
-        if (buckets[bi].error > globalMax) globalMax = buckets[bi].error;
-        if (buckets[bi].warn > globalMax) globalMax = buckets[bi].warn;
+        if (showErrors && buckets[bi].error > globalMax) globalMax = buckets[bi].error;
+        if (showWarnings && buckets[bi].warn > globalMax) globalMax = buckets[bi].warn;
       }
     }
 
@@ -301,23 +303,26 @@ var Health = (function() {
       var buckets = entry._buckets;
 
       // Build point arrays for smooth curves
-      var errPts = [];
-      var warnPts = [];
-      for (var pi = 0; pi < buckets.length; pi++) {
-        var px = PAD_L + (pi / xDenom) * chartW;
-        errPts.push([px, PAD_T + chartH - (buckets[pi].error / globalMax) * chartH]);
-        warnPts.push([px, PAD_T + chartH - (buckets[pi].warn / globalMax) * chartH]);
-      }
       var baseline = PAD_T + chartH;
 
-      // Area fill for errors (smooth, D3 monotone)
-      svg += '<path d="' + d3AreaGen(baseline)(errPts) + '" fill="' + color + '" opacity="0.08"/>';
+      if (showErrors) {
+        var errPts = [];
+        for (var ei = 0; ei < buckets.length; ei++) {
+          var ex = PAD_L + (ei / xDenom) * chartW;
+          errPts.push([ex, PAD_T + chartH - (buckets[ei].error / globalMax) * chartH]);
+        }
+        svg += '<path d="' + d3AreaGen(baseline)(errPts) + '" fill="' + color + '" opacity="0.08"/>';
+        svg += '<path d="' + d3Line(errPts) + '" fill="none" stroke="' + color + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+      }
 
-      // Error line (smooth, solid, D3 monotone)
-      svg += '<path d="' + d3Line(errPts) + '" fill="none" stroke="' + color + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
-
-      // Warning line (smooth, dashed, D3 monotone)
-      svg += '<path d="' + d3Line(warnPts) + '" fill="none" stroke="' + color + '" stroke-width="1.5" stroke-dasharray="4,3" stroke-linejoin="round" stroke-linecap="round" opacity="0.55"/>';
+      if (showWarnings) {
+        var warnPts = [];
+        for (var wi = 0; wi < buckets.length; wi++) {
+          var wx = PAD_L + (wi / xDenom) * chartW;
+          warnPts.push([wx, PAD_T + chartH - (buckets[wi].warn / globalMax) * chartH]);
+        }
+        svg += '<path d="' + d3Line(warnPts) + '" fill="none" stroke="' + color + '" stroke-width="1.5" stroke-dasharray="4,3" stroke-linejoin="round" stroke-linecap="round" opacity="0.55"/>';
+      }
     }
 
     // ── Invisible hover overlay ──
@@ -377,9 +382,11 @@ var Health = (function() {
       var entry = data.sourceEntries[si];
       var b = entry._buckets[bucketIdx];
       if (b.error === 0 && b.warn === 0) continue;
-      var errY = chartH - (b.error / data.globalMax) * chartH;
-      var warnY = chartH - (b.warn / data.globalMax) * chartH;
-      var dist = Math.min(Math.abs(my - errY), Math.abs(my - warnY));
+      var dists = [];
+      if (showErrors && b.error > 0) dists.push(Math.abs(my - (chartH - (b.error / data.globalMax) * chartH)));
+      if (showWarnings && b.warn > 0) dists.push(Math.abs(my - (chartH - (b.warn / data.globalMax) * chartH)));
+      if (dists.length === 0) continue;
+      var dist = Math.min.apply(null, dists);
       if (dist < bestDist) {
         bestDist = dist;
         bestEntry = entry;
@@ -396,8 +403,8 @@ var Health = (function() {
         '<div class="health-tooltip-row">' +
           '<span class="health-tooltip-dot" style="background:' + color + '"></span>' +
           '<span style="color:' + color + '">' + Utils.escapeHtml(bestEntry.source) + '</span>' +
-          '<span style="color:var(--level-error)">E:' + bk.error + '</span>' +
-          '<span style="color:var(--level-warn)">W:' + bk.warn + '</span>' +
+          (showErrors ? '<span style="color:var(--level-error)">E:' + bk.error + '</span>' : '') +
+          (showWarnings ? '<span style="color:var(--level-warn)">W:' + bk.warn + '</span>' : '') +
         '</div>';
       showTooltip(html, e.clientX - rect.left, e.clientY - rect.top);
     } else {
@@ -482,26 +489,28 @@ var Health = (function() {
 
     var html = '';
 
-    // Line-type key
-    html += '<span class="health-legend-item">' +
-      '<span class="health-legend-dot" style="background:var(--text-secondary)"></span>' +
+    // Line-type toggles
+    var errOff = showErrors ? '' : ' off';
+    var warnOff = showWarnings ? '' : ' off';
+    html += '<span class="health-legend-item health-legend-toggle' + errOff + '" data-toggle="errors" title="Toggle error lines">' +
+      '<span class="health-legend-dot" style="background:var(--level-error)"></span>' +
       '<span>\u2500 Error</span>' +
     '</span>';
-    html += '<span class="health-legend-item">' +
-      '<span class="health-legend-dot" style="background:var(--text-secondary);opacity:0.45"></span>' +
+    html += '<span class="health-legend-item health-legend-toggle' + warnOff + '" data-toggle="warnings" title="Toggle warning lines">' +
+      '<span class="health-legend-dot" style="background:var(--level-warn)"></span>' +
       '<span>\u2504 Warn</span>' +
     '</span>';
     html += '<span class="health-legend-sep"></span>';
 
-    // Per-source items (clickable for drill-down)
+    // Per-source items (clickable for drill-down, dot clickable for color)
     for (var i = 0; i < sourceEntries.length; i++) {
       var entry = sourceEntries[i];
       var color = Utils.sourceColor(entry.source);
       var activeClass = (selectedSource === entry.source) ? ' active' : '';
       html += '<span class="health-legend-item health-legend-source' + activeClass + '" ' +
         'data-source="' + Utils.escapeHtml(entry.source) + '" ' +
-        'title="Click to drill down">' +
-        '<span class="health-legend-dot" style="background:' + color + '"></span>' +
+        'title="Click name to drill down">' +
+        '<span class="health-legend-dot health-legend-dot-pick" data-source="' + Utils.escapeHtml(entry.source) + '" style="background:' + color + '" title="Click to change color"></span>' +
         '<span style="color:' + color + '">' + Utils.escapeHtml(entry.source) + '</span>' +
         '<span style="color:var(--level-error);margin-left:3px">' + Utils.formatNumber(entry.totalErrors) + '</span>' +
         '<span style="color:var(--level-warn)">' + Utils.formatNumber(entry.totalWarnings) + '</span>' +
@@ -510,12 +519,35 @@ var Health = (function() {
 
     legendEl.innerHTML = html;
 
-    // Event delegation for source clicks
+    // Event delegation: toggle click, dot click → color palette, name click → drill-down
     legendEl.onclick = function(e) {
+      // Error/Warn toggle clicked
+      var toggle = e.target.closest('.health-legend-toggle');
+      if (toggle) {
+        var which = toggle.getAttribute('data-toggle');
+        if (which === 'errors') showErrors = !showErrors;
+        else if (which === 'warnings') showWarnings = !showWarnings;
+        // Require at least one visible
+        if (!showErrors && !showWarnings) {
+          if (which === 'errors') showWarnings = true;
+          else showErrors = true;
+        }
+        fetchAndRender();
+        return;
+      }
+      // Color dot clicked
+      var dot = e.target.closest('.health-legend-dot-pick');
+      if (dot) {
+        e.stopPropagation();
+        var src = dot.getAttribute('data-source');
+        if (src) showColorPalette(src, dot);
+        return;
+      }
+      // Source name/row clicked → drill-down
       var target = e.target.closest('.health-legend-source');
       if (target) {
-        var src = target.getAttribute('data-source');
-        if (src) showDetail(src);
+        var src2 = target.getAttribute('data-source');
+        if (src2) showDetail(src2);
       }
     };
   }
@@ -639,6 +671,102 @@ var Health = (function() {
     for (var i = 0; i < items.length; i++) {
       items[i].classList.remove('active');
     }
+  }
+
+  // ─── Color Palette Popup ─────────────────────────────────
+
+  function showColorPalette(source, dotEl) {
+    hideColorPalette();
+
+    var palette = document.createElement('div');
+    palette.id = 'health-color-palette';
+    palette.className = 'health-color-palette';
+
+    var currentColor = Utils.sourceColor(source);
+    var presetColors = Utils.getSourceColors();
+
+    // Swatch grid
+    var html = '<div class="health-color-swatches">';
+    for (var i = 0; i < presetColors.length; i++) {
+      var c = presetColors[i];
+      var activeClass = (c.toLowerCase() === currentColor.toLowerCase()) ? ' active' : '';
+      html += '<span class="health-color-swatch' + activeClass + '" data-color="' + c + '" style="background:' + c + '" title="' + c + '"></span>';
+    }
+    html += '</div>';
+
+    // Custom color + reset row
+    html += '<div class="health-color-custom">' +
+      '<label class="health-color-custom-label">' +
+        '<input type="color" class="health-color-input" value="' + currentColor + '">' +
+        '<span>Custom</span>' +
+      '</label>' +
+      '<span class="health-color-reset" title="Reset to default">Reset</span>' +
+    '</div>';
+
+    palette.innerHTML = html;
+
+    // Position below the dot element
+    var legendEl = document.getElementById('health-legend');
+    if (legendEl) {
+      legendEl.style.position = 'relative';
+      legendEl.appendChild(palette);
+      var dotRect = dotEl.getBoundingClientRect();
+      var legendRect = legendEl.getBoundingClientRect();
+      palette.style.left = Math.max(0, dotRect.left - legendRect.left - 20) + 'px';
+      palette.style.top = (dotRect.bottom - legendRect.top + 4) + 'px';
+    }
+
+    // Swatch click
+    palette.addEventListener('click', function(e) {
+      var swatch = e.target.closest('.health-color-swatch');
+      if (swatch) {
+        var hex = swatch.getAttribute('data-color');
+        Utils.setSourceColor(source, hex);
+        hideColorPalette();
+        fetchAndRender();
+        return;
+      }
+      // Reset click
+      if (e.target.closest('.health-color-reset')) {
+        Utils.resetSourceColor(source);
+        hideColorPalette();
+        fetchAndRender();
+        return;
+      }
+    });
+
+    // Custom color input
+    var colorInput = palette.querySelector('.health-color-input');
+    if (colorInput) {
+      colorInput.addEventListener('input', function() {
+        Utils.setSourceColor(source, this.value);
+        fetchAndRender();
+      });
+    }
+
+    // Click outside to close
+    setTimeout(function() {
+      document.addEventListener('click', onPaletteOutsideClick);
+      document.addEventListener('keydown', onPaletteEscape);
+    }, 0);
+  }
+
+  function hideColorPalette() {
+    var p = document.getElementById('health-color-palette');
+    if (p) p.remove();
+    document.removeEventListener('click', onPaletteOutsideClick);
+    document.removeEventListener('keydown', onPaletteEscape);
+  }
+
+  function onPaletteOutsideClick(e) {
+    var palette = document.getElementById('health-color-palette');
+    if (palette && !palette.contains(e.target) && !e.target.closest('.health-legend-dot-pick')) {
+      hideColorPalette();
+    }
+  }
+
+  function onPaletteEscape(e) {
+    if (e.key === 'Escape') hideColorPalette();
   }
 
   // ─── Events ───────────────────────────────────────────────
