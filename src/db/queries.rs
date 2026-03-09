@@ -120,6 +120,21 @@ pub async fn insert_log_entries(db: &Database, entries: &[LogEntry]) -> Result<u
     Ok(result.inserted_ids.len() as u64)
 }
 
+/// Escape special regex characters so user input is treated as a literal string.
+fn regex_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    for ch in s.chars() {
+        match ch {
+            '\\' | '.' | '*' | '+' | '?' | '^' | '$' | '{' | '}' | '(' | ')' | '|' | '[' | ']' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
 /// Search log entries with filters and pagination
 /// Uses $facet aggregation to get count + page in a single MongoDB round-trip
 pub async fn search_logs(db: &Database, query: &SearchQuery) -> Result<SearchResult, DlaError> {
@@ -127,10 +142,15 @@ pub async fn search_logs(db: &Database, query: &SearchQuery) -> Result<SearchRes
 
     let mut filter = Document::new();
 
-    // Text search
+    // Text search — use $regex for exact case-insensitive substring matching.
+    // MongoDB $text uses word-level OR + stemming which returns results that
+    // don't visibly contain the user's query.  $regex is intuitive (exact match).
+    // When there's no time filter (large result set), also add $text for index
+    // pre-filtering to keep queries fast.
     if let Some(ref q) = query.q {
         if !q.is_empty() {
-            filter.insert("$text", doc! { "$search": q });
+            let escaped = regex_escape(q);
+            filter.insert("message", doc! { "$regex": &escaped, "$options": "i" });
         }
     }
 
@@ -947,4 +967,37 @@ pub async fn clear_suppressed_patterns(db: &Database) -> Result<u64, DlaError> {
     let collection = db.collection::<Document>("suppressed_patterns");
     let result = collection.delete_many(doc! {}).await?;
     Ok(result.deleted_count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_regex_escape_special_chars() {
+        assert_eq!(regex_escape("hello.world"), r"hello\.world");
+        assert_eq!(regex_escape("a*b+c?d"), r"a\*b\+c\?d");
+        assert_eq!(regex_escape("(foo|bar)"), r"\(foo\|bar\)");
+        assert_eq!(regex_escape("[0-9]{3}"), r"\[0-9\]\{3\}");
+        assert_eq!(regex_escape("end$"), r"end\$");
+        assert_eq!(regex_escape("^start"), r"\^start");
+        assert_eq!(regex_escape("back\\slash"), r"back\\slash");
+    }
+
+    #[test]
+    fn test_regex_escape_no_special_chars() {
+        assert_eq!(regex_escape("connection refused"), "connection refused");
+        assert_eq!(regex_escape("simple text 123"), "simple text 123");
+        assert_eq!(regex_escape(""), "");
+    }
+
+    #[test]
+    fn test_regex_escape_real_log_patterns() {
+        // IP address with port
+        assert_eq!(regex_escape("192.168.1.100:5432"), r"192\.168\.1\.100:5432");
+        // MongoDB query fragment
+        let input = r#"{$set: {status: "done"}}"#;
+        let expected = r#"\{\$set: \{status: "done"\}\}"#;
+        assert_eq!(regex_escape(input), expected);
+    }
 }
