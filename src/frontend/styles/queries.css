@@ -2,9 +2,9 @@
 
 #view-queries {
   padding: 0;
-  overflow: hidden;
-  display: flex;
+  /* display is managed by .view / .view.active in layout.css */
   flex-direction: column;
+  overflow: hidden;
 }
 
 /* Header with time slider */
