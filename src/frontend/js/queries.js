@@ -1,8 +1,31 @@
 // === MongoDB Queries Tab ===
 var Queries = (function() {
 
+  // Time slider steps: 15m, 30m, 1h, 2h, 3h, 6h
+  var TIME_STEPS = [15, 30, 60, 120, 180, 360];
+  var currentStepIdx = 2; // default: 1h
+  var sliderTimer = null;
+
   var cachedSlowQueries = [];
   var cachedShapes = [];
+
+  function formatDuration(minutes) {
+    if (minutes < 60) return minutes + 'm';
+    return Math.floor(minutes / 60) + 'h';
+  }
+
+  function setTimeStep(idx) {
+    currentStepIdx = parseInt(idx, 10);
+    var label = document.getElementById('queries-duration-label');
+    if (label) label.textContent = formatDuration(TIME_STEPS[currentStepIdx]);
+    if (sliderTimer) clearTimeout(sliderTimer);
+    sliderTimer = setTimeout(fetchAndRender, 400);
+  }
+
+  function getHours() {
+    var minutes = TIME_STEPS[currentStepIdx] || 60;
+    return Math.max(1, Math.ceil(minutes / 60));
+  }
 
   function fetchAndRender() {
     fetchAnalytics();
@@ -10,8 +33,9 @@ var Queries = (function() {
   }
 
   function fetchAnalytics() {
+    var hours = getHours();
     var xhr = new XMLHttpRequest();
-    xhr.open('GET', '/api/query-analytics?hours=1', true);
+    xhr.open('GET', '/api/query-analytics?hours=' + hours, true);
     xhr.onload = function() {
       if (this.status === 200) {
         try {
@@ -24,8 +48,9 @@ var Queries = (function() {
   }
 
   function fetchShapes() {
+    var hours = getHours();
     var xhr = new XMLHttpRequest();
-    xhr.open('GET', '/api/query-shapes?hours=1&limit=50', true);
+    xhr.open('GET', '/api/query-shapes?hours=' + hours + '&limit=50', true);
     xhr.onload = function() {
       if (this.status === 200) {
         try {
@@ -42,6 +67,13 @@ var Queries = (function() {
     renderSlowQueries(data.recent_slow || []);
     renderCollectionBreakdown(data.collection_breakdown || []);
     renderOperationBreakdown(data.operation_breakdown || []);
+
+    // Update timestamp
+    var updatedEl = document.getElementById('queries-updated');
+    if (updatedEl) {
+      var d = new Date();
+      updatedEl.textContent = 'Updated ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    }
   }
 
   function renderCards(data) {
@@ -252,6 +284,7 @@ var Queries = (function() {
   return {
     fetchAndRender: fetchAndRender,
     render: render,
+    setTimeStep: setTimeStep,
     showQueryDetail: showQueryDetail,
     showShapeDetail: showShapeDetail,
     fetchShapes: fetchShapes,

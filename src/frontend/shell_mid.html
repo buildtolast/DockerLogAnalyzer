@@ -171,6 +171,21 @@
 
     <!-- Queries View -->
     <div id="view-queries" class="view">
+      <div class="queries-header">
+        <div class="queries-header-left">
+          <h3 class="queries-title">MongoDB Queries</h3>
+          <span id="queries-updated" class="health-updated"></span>
+        </div>
+        <div class="queries-header-right">
+          <div class="health-slider-wrap">
+            <span class="health-slider-label">RANGE</span>
+            <input type="range" id="queries-time-slider" class="health-time-slider" min="0" max="5" value="2" oninput="Queries.setTimeStep(this.value)">
+            <span id="queries-duration-label" class="health-duration-label">1h</span>
+          </div>
+          <button class="health-refresh-btn" onclick="Queries.fetchAndRender()">&#x21bb; Refresh</button>
+        </div>
+      </div>
+      <div class="queries-body">
       <div id="query-cards" class="analytics-cards"></div>
       <div class="analytics-patterns">
         <h3>Query Patterns <span id="query-shape-count" class="section-count"></span></h3>
@@ -187,6 +202,7 @@
       <div class="analytics-sources">
         <h3>Operation Types</h3>
         <div id="operation-breakdown"></div>
+      </div>
       </div>
     </div>
 
